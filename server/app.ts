@@ -1996,7 +1996,44 @@ Website: ${normalizedWebsite || "None"}
 Description: ${String(description || "").trim() || "None"}
 
 Event updates: ${wantsUpdates ? "Yes" : "No"}
-List in directory: ${wantsListing ? "Yes" : "No"}` }; try { await sendOwnerEmailMessage(adminEmail, "Celina Connection Admin", message, "registration", `${publicSiteUrl()}/join`, parseGhlAdminNotificationTags()); } catch (error) { console.error("Registration notification failed:", error instanceof Error ? error.message : String(error)); return res.status(503).json({ error: "We could not save your registration right now. Please try again shortly." }); } } if (paidPath) { try { const checkoutUrl = await createJoinCheckoutSession({ name: String(name).trim(), business: String(business).trim(), email: String(email).trim(), phone: String(phone || "").trim(), category: String(category), website: normalizedWebsite, description: String(description || "").trim(), tier: tier as "basic" | "pro" | "premium", interval: interval as "month" | "year" }); return res.status(201).json({ ok: true, checkoutUrl }); } catch (error) { console.error("Join checkout failed:", error instanceof Error ? error.message : String(error)); return res.status(201).json({ ok: true, checkoutUnavailable: true }); } } return res.status(201).json({ ok: true }); }); app.get("/api/petitions/legacy-hills/signatures", async (_req, res) => {
+List in directory: ${wantsListing ? "Yes" : "No"}` }; try { await sendOwnerEmailMessage(adminEmail, "Celina Connection Admin", message, "registration", `${publicSiteUrl()}/join`, parseGhlAdminNotificationTags()); } catch (error) { console.error("Registration notification failed:", error instanceof Error ? error.message : String(error)); return res.status(503).json({ error: "We could not save your registration right now. Please try again shortly." }); } } if (paidPath) { try { const checkoutUrl = await createJoinCheckoutSession({ name: String(name).trim(), business: String(business).trim(), email: String(email).trim(), phone: String(phone || "").trim(), category: String(category), website: normalizedWebsite, description: String(description || "").trim(), tier: tier as "basic" | "pro" | "premium", interval: interval as "month" | "year" }); return res.status(201).json({ ok: true, checkoutUrl }); } catch (error) { console.error("Join checkout failed:", error instanceof Error ? error.message : String(error)); return res.status(201).json({ ok: true, checkoutUnavailable: true }); } } return res.status(201).json({ ok: true }); });
+  app.post("/api/businesses/:id/contact", async (req, res) => {
+    const { name, email, phone, message, company } = req.body || {};
+    if (company) return res.status(400).json({ error: "Message failed spam validation." });
+    if (!String(name || "").trim() || !String(message || "").trim()) {
+      return res.status(400).json({ error: "Your name and a message are required." });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ""))) {
+      return res.status(400).json({ error: "A valid email is required." });
+    }
+    if (String(message).trim().length > 2000) {
+      return res.status(400).json({ error: "Please keep your message under 2,000 characters." });
+    }
+    const business = await repository.getBusiness(req.params.id);
+    if (!business) return res.status(404).json({ error: "Business not found." });
+    if (business.tier !== "premium") {
+      return res.status(403).json({ error: "This business does not accept messages through Celina Connection." });
+    }
+    const businessEmail = String(business.email || "").trim();
+    if (!businessEmail) return res.status(404).json({ error: "Business not found." });
+    const senderName = String(name).trim();
+    const senderEmail = String(email).trim();
+    const senderPhone = String(phone || "").trim();
+    const listingUrl = `${publicSiteUrl()}/business/${business.slug}`;
+    const contactMessage: TransactionalEmailMessage = {
+      subject: `New message for ${business.name} — from ${senderName}`,
+      html: `<p>You have a new message from your Celina Connection listing.</p><p><strong>From:</strong> ${emailHtmlEscape(senderName)} (${emailHtmlEscape(senderEmail)})<br /><strong>Phone:</strong> ${emailHtmlEscape(senderPhone || "Not provided")}<br /><strong>Listing:</strong> <a href="${emailHtmlEscape(listingUrl)}">${emailHtmlEscape(listingUrl)}</a></p><p><strong>Message:</strong><br />${emailHtmlEscape(String(message).trim()).replace(/\n/g, "<br />")}</p><p>Reply directly to ${emailHtmlEscape(senderEmail)} to respond.</p>`,
+      text: `You have a new message from your Celina Connection listing.\n\nFrom: ${senderName} (${senderEmail})\nPhone: ${senderPhone || "Not provided"}\nListing: ${listingUrl}\n\nMessage:\n${String(message).trim()}\n\nReply directly to ${senderEmail} to respond.`,
+    };
+    try {
+      await sendOwnerEmailMessage(businessEmail, String(business.name || "Celina business"), contactMessage, "business-contact", listingUrl, parseGhlTags());
+    } catch (error) {
+      console.error("Business contact message failed:", error instanceof Error ? error.message : String(error));
+      return res.status(503).json({ error: "We could not send your message right now. Please try again shortly." });
+    }
+    return res.status(201).json({ ok: true });
+  });
+  app.get("/api/petitions/legacy-hills/signatures", async (_req, res) => {
     let signatures;
     try {
       signatures = await withPetitionDatabaseTimeout(repository.listLegacyHillsPetitionSignatures());
