@@ -114,6 +114,7 @@ export default function PricingView({
         'Social media integration links',
         'YouTube video section',
         'Priority live support',
+        'Receive form submissions directly from your listing',
       ],
       notIncluded: [],
       color: 'border-amber-400 bg-[var(--cc-deep-navy)] text-white shadow-xl shadow-amber-500/10 relative overflow-hidden',
