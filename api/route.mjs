@@ -2536,8 +2536,8 @@ function createApp(options = {}) {
     }
     next();
   });
-  const BLACK_FRIDAY_COUPON_ID = "BLACKFRIDAY50EXT";
-  const BLACK_FRIDAY_END_ISO = "2026-11-28T06:00:00.000Z";
+  const BLACK_FRIDAY_COUPON_ID = "BLACKFRIDAY50EXT2";
+  const BLACK_FRIDAY_END_ISO = "2026-11-30T06:00:00.000Z";
   const blackFridayProAnnualActive = () => Date.now() < Date.parse(BLACK_FRIDAY_END_ISO);
   const resolveBlackFridayCoupon = async (stripe) => {
     try {
