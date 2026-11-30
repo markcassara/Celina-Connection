@@ -264,4 +264,10 @@ export const api = {
       body: JSON.stringify(payload),
     });
   },
+  contactBusiness(id: string, payload: { name: string; email: string; phone?: string; message: string; company?: string }) {
+    return request<{ ok: true }>(`/api/businesses/${id}/contact`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
 };
