@@ -411,6 +411,13 @@ export default function DirectoryView({
   const [reviewText, setReviewText] = useState('');
   const [reviewError, setReviewError] = useState('');
   const [reviewSuccess, setReviewSuccess] = useState(false);
+  const [contactName, setContactName] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [contactPhone, setContactPhone] = useState('');
+  const [contactMessage, setContactMessage] = useState('');
+  const [contactCompany, setContactCompany] = useState('');
+  const [contactStatus, setContactStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [contactError, setContactError] = useState('');
 
   const handleAiSearch = async () => {
     const query = searchTerm.trim();
@@ -734,6 +741,41 @@ export default function DirectoryView({
     setReviewError('');
     setReviewSuccess(true);
     setTimeout(() => setReviewSuccess(false), 3000);
+  };
+
+  const handleContactSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedBusiness) return;
+    if (!contactName.trim() || !contactMessage.trim()) {
+      setContactError('Please fill out your name and message.');
+      setContactStatus('error');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
+      setContactError('Please enter a valid email address.');
+      setContactStatus('error');
+      return;
+    }
+    setContactStatus('sending');
+    setContactError('');
+    try {
+      await api.contactBusiness(selectedBusiness.id, {
+        name: contactName.trim(),
+        email: contactEmail.trim(),
+        phone: contactPhone.trim() || undefined,
+        message: contactMessage.trim(),
+        company: contactCompany || undefined,
+      });
+      setContactName('');
+      setContactEmail('');
+      setContactPhone('');
+      setContactMessage('');
+      setContactCompany('');
+      setContactStatus('sent');
+    } catch (error) {
+      setContactError(error instanceof Error ? error.message : 'We could not send your message. Please try again.');
+      setContactStatus('error');
+    }
   };
 
   return (
@@ -2152,6 +2194,78 @@ export default function DirectoryView({
                               </a>
                             )}
                           </div>
+                        </div>
+                      )}
+                      {selectedBusiness.tier === 'premium' && (
+                        <div className="space-y-2 border-t border-slate-200/60 pt-4">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                            Message this Business
+                          </h4>
+                          {contactStatus === 'sent' ? (
+                            <div className="space-y-2">
+                              <p className="p-3 bg-emerald-50 rounded-xl text-[11px] text-emerald-700 font-medium">
+                                Your message was sent. {selectedBusiness.name} will reply to your email.
+                              </p>
+                              <button type="button" onClick={() => setContactStatus('idle')} className="text-[11px] font-bold text-orange-600 hover:underline cursor-pointer">
+                                Send another message
+                              </button>
+                            </div>
+                          ) : (
+                            <form onSubmit={handleContactSubmit} className="space-y-2.5">
+                              <input
+                                type="text"
+                                placeholder="Your Name"
+                                value={contactName}
+                                onChange={(e) => setContactName(e.target.value)}
+                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-orange-500 text-[var(--cc-deep-navy)] font-medium"
+                              />
+                              <input
+                                type="email"
+                                placeholder="Your Email"
+                                value={contactEmail}
+                                onChange={(e) => setContactEmail(e.target.value)}
+                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-orange-500 text-[var(--cc-deep-navy)] font-medium"
+                              />
+                              <input
+                                type="tel"
+                                placeholder="Phone (optional)"
+                                value={contactPhone}
+                                onChange={(e) => setContactPhone(e.target.value)}
+                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-orange-500 text-[var(--cc-deep-navy)] font-medium"
+                              />
+                              <textarea
+                                placeholder={`Message ${selectedBusiness.name}...`}
+                                value={contactMessage}
+                                onChange={(e) => setContactMessage(e.target.value)}
+                                rows={4}
+                                maxLength={2000}
+                                className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-orange-500 text-[var(--cc-deep-navy)] font-medium resize-none"
+                              />
+                              <input
+                                type="text"
+                                name="company"
+                                value={contactCompany}
+                                onChange={(e) => setContactCompany(e.target.value)}
+                                className="hidden"
+                                tabIndex={-1}
+                                autoComplete="off"
+                                aria-hidden="true"
+                              />
+                              {contactError && (
+                                <p className="text-[11px] font-medium text-red-600">{contactError}</p>
+                              )}
+                              <button
+                                type="submit"
+                                disabled={contactStatus === 'sending'}
+                                className="w-full px-4 py-2 rounded-xl bg-orange-600 text-white hover:bg-orange-700 text-xs font-bold shadow-md shadow-orange-100 disabled:opacity-50 cursor-pointer"
+                              >
+                                {contactStatus === 'sending' ? 'Sending…' : 'Send Message'}
+                              </button>
+                              <p className="text-[10px] text-slate-400 leading-relaxed">
+                                Your message goes directly to {selectedBusiness.name}. They will reply to your email.
+                              </p>
+                            </form>
+                          )}
                         </div>
                       )}
                     </div>
