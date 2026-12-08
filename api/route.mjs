@@ -1,4 +1,3 @@
-// Save the attendee as a contact
 var __require = /* @__PURE__ */ ((x) => typeof require !== "undefined" ? require : typeof Proxy !== "undefined" ? new Proxy(x, {
   get: (a, b) => (typeof require !== "undefined" ? require : a)[b]
 }) : x)(function(x) {
@@ -22,11 +21,11 @@ function listingImageUrl(id, slot, image) {
   const version = listingImageVersion(image);
   return version ? `/api/listing-images/${encodeURIComponent(id)}/${slot}/${version}.webp` : image;
 }
-function publicListingMedia(business) {
+function publicListingMedia(business2) {
   return {
-    ...business,
-    logoUrl: listingImageUrl(business.id, "logo", business.logoUrl || ""),
-    images: (business.images || []).map((image, index) => listingImageUrl(business.id, String(index), image))
+    ...business2,
+    logoUrl: listingImageUrl(business2.id, "logo", business2.logoUrl || ""),
+    images: (business2.images || []).map((image, index) => listingImageUrl(business2.id, String(index), image))
   };
 }
 function restoreListingMedia(current, updates) {
@@ -619,7 +618,7 @@ function rowToAdminEvent(row) {
     createdAt: row.created_at
   };
 }
-    function rowToLegacyHillsPetitionSignature(row) {
+function rowToLegacyHillsPetitionSignature(row) {
   return {
     id: row.id,
     firstName: row.first_name,
@@ -690,6 +689,40 @@ function toClaimParams(claim) {
     reviewed_at: claim.reviewedAt || ""
   };
 }
+function rowToCouponCardClaim(row) {
+  return {
+    id: row.id,
+    tier: row.tier,
+    category: row.category,
+    business: row.business,
+    contactName: row.contact_name,
+    email: row.email,
+    phone: row.phone || "",
+    offer: row.offer,
+    bundle: Number(row.bundle) === 1,
+    amountCents: Number(row.amount_cents),
+    stripeSessionId: row.stripe_session_id || "",
+    paidAt: row.paid_at,
+    createdAt: row.created_at
+  };
+}
+function toCouponCardClaimParams(claim) {
+  return {
+    id: claim.id,
+    tier: claim.tier,
+    category: claim.category,
+    business: claim.business,
+    contact_name: claim.contactName,
+    email: claim.email,
+    phone: claim.phone || "",
+    offer: claim.offer,
+    bundle: claim.bundle ? 1 : 0,
+    amount_cents: claim.amountCents,
+    stripe_session_id: claim.stripeSessionId || "",
+    paid_at: claim.paidAt,
+    created_at: claim.createdAt
+  };
+}
 function makeBusiness(input) {
   const id = input.id || `${slugify(input.name)}-${Math.random().toString(36).slice(2, 5)}`;
   return {
@@ -743,34 +776,35 @@ function makeLegacyHillsPetitionSignature(input) {
     updatedAt: ""
   };
 }
-function makeClaimPayload(business, email) {
+function makeClaimPayload(business2, email) {
   const currentUser = {
-    id: `owner-${business.id}`,
+    id: `owner-${business2.id}`,
     email,
-    businessName: business.name,
-    businessId: business.id,
-    tier: business.tier,
+    businessName: business2.name,
+    businessId: business2.id,
+    tier: business2.tier,
     isLoggedIn: true,
     role: "owner"
   };
-  return { business, currentUser };
+  return { business: business2, currentUser };
 }
 function getInitialBusinessByName(name) {
-  return INITIAL_BUSINESSES.find((business) => business.name === name);
+  return INITIAL_BUSINESSES.find((business2) => business2.name === name);
 }
 function makeFeaturedPlaceholderBusiness(name) {
-  const business = getInitialBusinessByName(name);
-  if (!business) throw new Error(`Missing initial featured placeholder business: ${name}`);
-  return makeBusiness(business);
+  const business2 = getInitialBusinessByName(name);
+  if (!business2) throw new Error(`Missing initial featured placeholder business: ${name}`);
+  return makeBusiness(business2);
 }
 var CelinaRepository = class {
+  db = null;
+  businessesMap = /* @__PURE__ */ new Map();
+  bugsMap = /* @__PURE__ */ new Map();
+  adminEventsMap = /* @__PURE__ */ new Map();
+  claimsMap = /* @__PURE__ */ new Map();
+  couponCardClaimsMap = /* @__PURE__ */ new Map();
+  petitionsMap = /* @__PURE__ */ new Map();
   constructor(dbPath) {
-    this.db = null;
-    this.businessesMap = /* @__PURE__ */ new Map();
-    this.bugsMap = /* @__PURE__ */ new Map();
-    this.adminEventsMap = /* @__PURE__ */ new Map();
-    this.claimsMap = /* @__PURE__ */ new Map();
-    this.petitionsMap = /* @__PURE__ */ new Map();
     if (DatabaseSyncClass) {
       let resolvedDbPath = dbPath;
       if (!resolvedDbPath) {
@@ -881,6 +915,22 @@ var CelinaRepository = class {
           reviewed_at TEXT
         );
 
+        CREATE TABLE IF NOT EXISTS coupon_card_claims (
+          id TEXT PRIMARY KEY,
+          tier TEXT NOT NULL,
+          category TEXT NOT NULL UNIQUE,
+          business TEXT NOT NULL,
+          contact_name TEXT NOT NULL,
+          email TEXT NOT NULL,
+          phone TEXT NOT NULL,
+          offer TEXT NOT NULL,
+          bundle INTEGER NOT NULL DEFAULT 0,
+          amount_cents INTEGER NOT NULL,
+          stripe_session_id TEXT NOT NULL,
+          paid_at TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+
         CREATE TABLE IF NOT EXISTS legacy_hills_petition_signatures (
           id TEXT PRIMARY KEY,
           first_name TEXT NOT NULL,
@@ -942,13 +992,13 @@ var CelinaRepository = class {
   seedInitialData() {
     if (this.db) {
       this.db.exec("DELETE FROM businesses; DELETE FROM reported_bugs; DELETE FROM admin_events; DELETE FROM claim_requests; DELETE FROM legacy_hills_petition_signatures;");
-      for (const business of INITIAL_BUSINESSES) {
-        this.upsertBusiness(makeBusiness(business));
+      for (const business2 of INITIAL_BUSINESSES) {
+        this.upsertBusiness(makeBusiness(business2));
       }
     } else {
       this.businessesMap.clear();
-      for (const business of INITIAL_BUSINESSES) {
-        const busObj = makeBusiness(business);
+      for (const business2 of INITIAL_BUSINESSES) {
+        const busObj = makeBusiness(business2);
         this.businessesMap.set(busObj.id, busObj);
       }
     }
@@ -1004,12 +1054,12 @@ var CelinaRepository = class {
     return this.db.prepare("SELECT * FROM businesses WHERE email_verified = 1 ORDER BY featured DESC, views_count DESC, name ASC").all().map(rowToBusiness);
   }
   listPublicBusinesses() {
-    return this.listBusinesses().filter((business) => business.tier !== "pending").map(publicListingMedia);
+    return this.listBusinesses().filter((business2) => business2.tier !== "pending").map(publicListingMedia);
   }
   getPublicListingImage(id, slot) {
-    const business = this.getBusiness(id);
-    if (!business || !business.emailVerified || business.tier === "pending") return null;
-    return (slot === "logo" ? business.logoUrl : business.images?.[Number(slot)]) || null;
+    const business2 = this.getBusiness(id);
+    if (!business2 || !business2.emailVerified || business2.tier === "pending") return null;
+    return (slot === "logo" ? business2.logoUrl : business2.images?.[Number(slot)]) || null;
   }
   getBusiness(id) {
     if (!this.db) return this.businessesMap.get(id) || null;
@@ -1017,12 +1067,12 @@ var CelinaRepository = class {
     return row ? rowToBusiness(row) : null;
   }
   createBusiness(input) {
-    const business = makeBusiness(input);
-    this.upsertBusiness(business);
-    return business;
+    const business2 = makeBusiness(input);
+    this.upsertBusiness(business2);
+    return business2;
   }
   createOwnedBusiness(input, passwordHash, verification) {
-    const business = makeBusiness({
+    const business2 = makeBusiness({
       ...input,
       tier: input.tier || "free",
       ownerId: input.ownerId || randomId("owner"),
@@ -1035,11 +1085,11 @@ var CelinaRepository = class {
       emailVerified: false,
       emailVerifiedAt: ""
     });
-    this.upsertBusiness({ ...business, ownerPasswordHash: passwordHash });
+    this.upsertBusiness({ ...business2, ownerPasswordHash: passwordHash });
     if (this.db) {
-      this.db.prepare("UPDATE businesses SET owner_password_hash = ?, email_verified = 0, email_verified_at = ?, email_verification_token_hash = ?, email_verification_expires_at = ? WHERE id = ?").run(passwordHash, "", verification.tokenHash, verification.expiresAt, business.id);
+      this.db.prepare("UPDATE businesses SET owner_password_hash = ?, email_verified = 0, email_verified_at = ?, email_verification_token_hash = ?, email_verification_expires_at = ? WHERE id = ?").run(passwordHash, "", verification.tokenHash, verification.expiresAt, business2.id);
     }
-    return business;
+    return business2;
   }
   getOwnedBusinessByEmail(email) {
     if (!this.db) {
@@ -1090,7 +1140,7 @@ var CelinaRepository = class {
     const verifiedAt = (/* @__PURE__ */ new Date()).toISOString();
     if (!this.db) {
       const found = Array.from(this.businessesMap.values()).find(
-        (business) => business.passwordResetTokenHash === tokenHash && business.passwordResetExpiresAt && business.passwordResetExpiresAt > verifiedAt
+        (business2) => business2.passwordResetTokenHash === tokenHash && business2.passwordResetExpiresAt && business2.passwordResetExpiresAt > verifiedAt
       );
       if (!found) return null;
       const updated = {
@@ -1110,10 +1160,10 @@ var CelinaRepository = class {
     return this.getOwnedBusinessByOwnerId(row.owner_id);
   }
   upsertBusiness(input) {
-    const business = makeBusiness(input);
+    const business2 = makeBusiness(input);
     if (!this.db) {
-      this.businessesMap.set(business.id, business);
-      return business;
+      this.businessesMap.set(business2.id, business2);
+      return business2;
     }
     this.db.prepare(`
       INSERT INTO businesses (
@@ -1156,7 +1206,7 @@ var CelinaRepository = class {
         email_verified_at = excluded.email_verified_at,
         owner_notifications_enabled = excluded.owner_notifications_enabled,
         owner_event_notifications_enabled = excluded.owner_event_notifications_enabled
-    `).run(toBusinessParams(business));
+    `).run(toBusinessParams(business2));
   }
   updateBusiness(id, updates) {
     const current = this.getBusiness(id);
@@ -1198,24 +1248,24 @@ var CelinaRepository = class {
   claimBusiness(id, email) {
     const current = this.getBusiness(id);
     if (!current) return null;
-    const business = { ...current, tier: current.tier === "pending" ? "pending" : current.tier, email, isUnclaimed: false, ownerId: `owner-${id}` };
-    this.upsertBusiness(business);
-    return makeClaimPayload(business, email);
+    const business2 = { ...current, tier: current.tier === "pending" ? "pending" : current.tier, email, isUnclaimed: false, ownerId: `owner-${id}` };
+    this.upsertBusiness(business2);
+    return makeClaimPayload(business2, email);
   }
   addReview(id, input) {
     const current = this.getBusiness(id);
     if (!current) return null;
     const review = { id: randomId("review"), authorName: input.authorName, rating: input.rating, text: input.text, createdAt: (/* @__PURE__ */ new Date()).toISOString(), ownerReply: input.ownerReply };
-    const business = { ...current, reviews: [review, ...current.reviews || []] };
-    this.upsertBusiness(business);
-    return { business, review };
+    const business2 = { ...current, reviews: [review, ...current.reviews || []] };
+    this.upsertBusiness(business2);
+    return { business: business2, review };
   }
   voteBusiness(id, delta) {
     const current = this.getBusiness(id);
     if (!current) return null;
-    const business = { ...current, votesCount: Math.max(0, Number(current.votesCount || 0) + delta) };
-    this.upsertBusiness(business);
-    return business;
+    const business2 = { ...current, votesCount: Math.max(0, Number(current.votesCount || 0) + delta) };
+    this.upsertBusiness(business2);
+    return business2;
   }
   trackBusinessGrowthAction(id, action) {
     const current = this.getBusiness(id);
@@ -1227,9 +1277,9 @@ var CelinaRepository = class {
     };
     if (action === "shareClick") growth.shareClicks += 1;
     if (action === "referralVisit") growth.referralVisits += 1;
-    const business = { ...current, growthCredits: growth };
-    this.upsertBusiness(business);
-    return business;
+    const business2 = { ...current, growthCredits: growth };
+    this.upsertBusiness(business2);
+    return business2;
   }
   listBugs() {
     if (!this.db) {
@@ -1244,14 +1294,14 @@ var CelinaRepository = class {
     return this.db.prepare("SELECT * FROM admin_events ORDER BY event_date DESC, created_at DESC").all().map(rowToAdminEvent);
   }
   createAdminEvent(input) {
-    const event = { id: randomId("admin-event"),...input, createdAt: (/* @__PURE__ */ new Date()).toISOString()};
+    const event = { id: randomId("admin-event"), ...input, createdAt: (/* @__PURE__ */ new Date()).toISOString() };
     if (!this.db) {
       this.adminEventsMap.set(event.id, event);
       return event;
     }
-        this.db.prepare(`
-        INSERT INTO admin_events (id, title, description, category, event_date, start_time, end_time, location, address, rsvps_text, checkins_text, created_at)
-        VALUES (@id, @title, @description, @category, @event_date, @start_time, @end_time, @location, @address, @rsvps_text, @checkins_text, @created_at)
+    this.db.prepare(`
+    INSERT INTO admin_events (id, title, description, category, event_date, start_time, end_time, location, address, rsvps_text, checkins_text, created_at)
+    VALUES (@id, @title, @description, @category, @event_date, @start_time, @end_time, @location, @address, @rsvps_text, @checkins_text, @created_at)
     `).run(toAdminEventParams(event));
     return event;
   }
@@ -1379,12 +1429,12 @@ var CelinaRepository = class {
     return result.changes > 0;
   }
   createClaimRequest(input) {
-    const business = this.getBusiness(input.businessId);
-    if (!business) return null;
+    const business2 = this.getBusiness(input.businessId);
+    if (!business2) return null;
     const claim = {
       id: randomId("claim"),
-      businessId: business.id,
-      businessName: business.name,
+      businessId: business2.id,
+      businessName: business2.name,
       requesterName: input.requesterName,
       requesterEmail: input.requesterEmail,
       requesterPhone: input.requesterPhone,
@@ -1411,6 +1461,51 @@ var CelinaRepository = class {
     }
     return this.db.prepare("SELECT * FROM claim_requests ORDER BY created_at DESC").all().map(rowToClaimRequest);
   }
+  listCouponCardClaims() {
+    if (!this.db) {
+      return Array.from(this.couponCardClaimsMap.values());
+    }
+    return this.db.prepare("SELECT * FROM coupon_card_claims ORDER BY created_at ASC").all().map(rowToCouponCardClaim);
+  }
+  createCouponCardClaim(input) {
+    const existing = this.listCouponCardClaims().find(
+      (claim2) => claim2.category === input.category || input.tier === "featured" && claim2.tier === "featured" || input.tier === "hero" && claim2.tier === "hero"
+    );
+    if (existing) return existing;
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const claim = {
+      id: randomId("coupon-claim"),
+      tier: input.tier,
+      category: input.category,
+      business: input.business,
+      contactName: input.contactName,
+      email: input.email,
+      phone: input.phone || "",
+      offer: input.offer,
+      bundle: !!input.bundle,
+      amountCents: input.amountCents,
+      stripeSessionId: input.stripeSessionId || "",
+      paidAt: now,
+      createdAt: now
+    };
+    if (!this.db) {
+      this.couponCardClaimsMap.set(claim.id, claim);
+      return claim;
+    }
+    try {
+      this.db.prepare(`
+        INSERT INTO coupon_card_claims (id, tier, category, business, contact_name, email, phone, offer, bundle, amount_cents, stripe_session_id, paid_at, created_at)
+        VALUES (@id, @tier, @category, @business, @contact_name, @email, @phone, @offer, @bundle, @amount_cents, @stripe_session_id, @paid_at, @created_at)
+      `).run(toCouponCardClaimParams(claim));
+    } catch {
+      const winner = this.listCouponCardClaims().find(
+        (item) => item.category === input.category || input.tier === "featured" && item.tier === "featured" || input.tier === "hero" && item.tier === "hero"
+      );
+      if (winner) return winner;
+      throw new Error("Coupon card claim could not be recorded.");
+    }
+    return claim;
+  }
   updateClaimRequest(id, updates) {
     const current = this.db.prepare("SELECT * FROM claim_requests WHERE id = ?").get(id);
     if (!current) return null;
@@ -1430,8 +1525,10 @@ var CelinaRepository = class {
   }
 };
 var PostgresRepository = class {
+  sql = null;
+  initialized;
+  fallbackRepo;
   constructor(databaseUrl, sqlOverride) {
-    this.sql = null;
     if (sqlOverride) {
       this.sql = sqlOverride;
       return;
@@ -1536,8 +1633,8 @@ var PostgresRepository = class {
     rsvps_text TEXT,
     checkins_text TEXT,
     created_at TEXT NOT NULL
-)
-`;
+    )
+    `;
     await this.sql`
       CREATE TABLE IF NOT EXISTS claim_requests (
         id TEXT PRIMARY KEY,
@@ -1552,6 +1649,23 @@ var PostgresRepository = class {
         status TEXT NOT NULL,
         created_at TEXT NOT NULL,
         reviewed_at TEXT
+      )
+    `;
+    await this.sql`
+      CREATE TABLE IF NOT EXISTS coupon_card_claims (
+        id TEXT PRIMARY KEY,
+        tier TEXT NOT NULL,
+        category TEXT NOT NULL UNIQUE,
+        business TEXT NOT NULL,
+        contact_name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        offer TEXT NOT NULL,
+        bundle BOOLEAN NOT NULL DEFAULT FALSE,
+        amount_cents INTEGER NOT NULL,
+        stripe_session_id TEXT NOT NULL,
+        paid_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
       )
     `;
     await this.sql`
@@ -1596,11 +1710,11 @@ var PostgresRepository = class {
   async seedInitialData() {
     await this.sql`DELETE FROM businesses`;
     await this.sql`DELETE FROM reported_bugs`;
-await this.sql`DELETE FROM admin_events`;
+    await this.sql`DELETE FROM admin_events`;
     await this.sql`DELETE FROM claim_requests`;
     await this.sql`DELETE FROM legacy_hills_petition_signatures`;
-    for (const business of INITIAL_BUSINESSES) {
-      await this.upsertBusiness(makeBusiness(business), false);
+    for (const business2 of INITIAL_BUSINESSES) {
+      await this.upsertBusiness(makeBusiness(business2), false);
     }
   }
   async ensureFeaturedPlaceholderBusinesses() {
@@ -1697,13 +1811,13 @@ await this.sql`DELETE FROM admin_events`;
   }
   async createBusiness(input) {
     await this.ensureInitialized();
-    const business = makeBusiness(input);
-    await this.upsertBusiness(business, false);
-    return business;
+    const business2 = makeBusiness(input);
+    await this.upsertBusiness(business2, false);
+    return business2;
   }
   async createOwnedBusiness(input, passwordHash, verification) {
     await this.ensureInitialized();
-    const business = makeBusiness({
+    const business2 = makeBusiness({
       ...input,
       tier: input.tier || "free",
       ownerId: input.ownerId || randomId("owner"),
@@ -1716,9 +1830,9 @@ await this.sql`DELETE FROM admin_events`;
       emailVerified: false,
       emailVerifiedAt: ""
     });
-    await this.upsertBusiness(business, false);
-    await this.sql`UPDATE businesses SET owner_password_hash = ${passwordHash}, email_verified = FALSE, email_verified_at = '', email_verification_token_hash = ${verification.tokenHash}, email_verification_expires_at = ${verification.expiresAt} WHERE id = ${business.id}`;
-    return business;
+    await this.upsertBusiness(business2, false);
+    await this.sql`UPDATE businesses SET owner_password_hash = ${passwordHash}, email_verified = FALSE, email_verified_at = '', email_verification_token_hash = ${verification.tokenHash}, email_verification_expires_at = ${verification.expiresAt} WHERE id = ${business2.id}`;
+    return business2;
   }
   async getOwnedBusinessByEmail(email) {
     await this.ensureInitialized();
@@ -1763,13 +1877,13 @@ await this.sql`DELETE FROM admin_events`;
     await this.sql`UPDATE businesses SET owner_password_hash = ${passwordHash}, email_verified = TRUE, email_verified_at = ${verifiedAt}, password_reset_token_hash = NULL, password_reset_expires_at = NULL WHERE id = ${rows[0].id}`;
     return this.getOwnedBusinessByOwnerId(rows[0].owner_id);
   }
-  async prepareBusinessMedia(business) {
-    return business;
+  async prepareBusinessMedia(business2) {
+    return business2;
   }
-  async upsertBusiness(business, initialize = true) {
+  async upsertBusiness(business2, initialize = true) {
     if (initialize) await this.ensureInitialized();
-    business = await this.prepareBusinessMedia(business);
-    const values = toBusinessParams(business);
+    business2 = await this.prepareBusinessMedia(business2);
+    const values = toBusinessParams(business2);
     await this.sql`
       INSERT INTO businesses (
         id, slug, name, category, description, phone, email, website, address,
@@ -1853,24 +1967,24 @@ await this.sql`DELETE FROM admin_events`;
   async claimBusiness(id, email) {
     const current = await this.getBusiness(id);
     if (!current) return null;
-    const business = { ...current, tier: current.tier === "pending" ? "pending" : current.tier, email, isUnclaimed: false, ownerId: `owner-${id}` };
-    await this.upsertBusiness(business);
-    return makeClaimPayload(business, email);
+    const business2 = { ...current, tier: current.tier === "pending" ? "pending" : current.tier, email, isUnclaimed: false, ownerId: `owner-${id}` };
+    await this.upsertBusiness(business2);
+    return makeClaimPayload(business2, email);
   }
   async addReview(id, input) {
     const current = await this.getBusiness(id);
     if (!current) return null;
     const review = { id: randomId("review"), authorName: input.authorName, rating: input.rating, text: input.text, createdAt: (/* @__PURE__ */ new Date()).toISOString(), ownerReply: input.ownerReply };
-    const business = { ...current, reviews: [review, ...current.reviews || []] };
-    await this.upsertBusiness(business);
-    return { business, review };
+    const business2 = { ...current, reviews: [review, ...current.reviews || []] };
+    await this.upsertBusiness(business2);
+    return { business: business2, review };
   }
   async voteBusiness(id, delta) {
     const current = await this.getBusiness(id);
     if (!current) return null;
-    const business = { ...current, votesCount: Math.max(0, Number(current.votesCount || 0) + delta) };
-    await this.upsertBusiness(business);
-    return business;
+    const business2 = { ...current, votesCount: Math.max(0, Number(current.votesCount || 0) + delta) };
+    await this.upsertBusiness(business2);
+    return business2;
   }
   async trackBusinessGrowthAction(id, action) {
     const current = await this.getBusiness(id);
@@ -1882,9 +1996,9 @@ await this.sql`DELETE FROM admin_events`;
     };
     if (action === "shareClick") growth.shareClicks += 1;
     if (action === "referralVisit") growth.referralVisits += 1;
-    const business = { ...current, growthCredits: growth };
-    await this.upsertBusiness(business);
-    return business;
+    const business2 = { ...current, growthCredits: growth };
+    await this.upsertBusiness(business2);
+    return business2;
   }
   async listBugs() {
     await this.ensureInitialized();
@@ -1892,21 +2006,21 @@ await this.sql`DELETE FROM admin_events`;
     return rows.map(rowToBug);
   }
   async listAdminEvents() {
-    await this.ensureInitialized();  
+    await this.ensureInitialized();
     const rows = await this.sql`SELECT * FROM admin_events ORDER BY event_date DESC, created_at DESC`;
     return rows.map(rowToAdminEvent);
   }
-async createAdminEvent(input) {
+  async createAdminEvent(input) {
     await this.ensureInitialized();
-    const event = { id: randomId("admin-event"),...input, createdAt: (/* @__PURE__ */ new Date()).toISOString()};
+    const event = { id: randomId("admin-event"), ...input, createdAt: (/* @__PURE__ */ new Date()).toISOString() };
     const values = toAdminEventParams(event);
     await this.sql`
     INSERT INTO admin_events (id, title, description, category, event_date, start_time, end_time, location, address, rsvps_text, checkins_text, created_at)
     VALUES (${values.id}, ${values.title}, ${values.description}, ${values.category}, ${values.event_date}, ${values.start_time}, ${values.end_time}, ${values.location}, ${values.address}, ${values.rsvps_text}, ${values.checkins_text}, ${values.created_at})
-        `;
-  return event;
-}    
-    async createLegacyHillsPetitionSignature(input) {
+    `;
+    return event;
+  }
+  async createLegacyHillsPetitionSignature(input) {
     await this.ensureInitialized();
     const signature = makeLegacyHillsPetitionSignature(input);
     await this.sql`
@@ -1994,12 +2108,12 @@ async createAdminEvent(input) {
     return rows.length > 0;
   }
   async createClaimRequest(input) {
-    const business = await this.getBusiness(input.businessId);
-    if (!business) return null;
+    const business2 = await this.getBusiness(input.businessId);
+    if (!business2) return null;
     const claim = {
       id: randomId("claim"),
-      businessId: business.id,
-      businessName: business.name,
+      businessId: business2.id,
+      businessName: business2.name,
       requesterName: input.requesterName,
       requesterEmail: input.requesterEmail,
       requesterPhone: input.requesterPhone,
@@ -2022,6 +2136,48 @@ async createAdminEvent(input) {
     const rows = await this.sql`SELECT * FROM claim_requests ORDER BY created_at DESC`;
     return rows.map(rowToClaimRequest);
   }
+  async listCouponCardClaims() {
+    await this.ensureInitialized();
+    const rows = await this.sql`SELECT * FROM coupon_card_claims ORDER BY created_at ASC`;
+    return rows.map(rowToCouponCardClaim);
+  }
+  async createCouponCardClaim(input) {
+    await this.ensureInitialized();
+    const existing = (await this.listCouponCardClaims()).find(
+      (claim2) => claim2.category === input.category || input.tier === "featured" && claim2.tier === "featured" || input.tier === "hero" && claim2.tier === "hero"
+    );
+    if (existing) return existing;
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const claim = {
+      id: randomId("coupon-claim"),
+      tier: input.tier,
+      category: input.category,
+      business: input.business,
+      contactName: input.contactName,
+      email: input.email,
+      phone: input.phone || "",
+      offer: input.offer,
+      bundle: !!input.bundle,
+      amountCents: input.amountCents,
+      stripeSessionId: input.stripeSessionId || "",
+      paidAt: now,
+      createdAt: now
+    };
+    const values = toCouponCardClaimParams(claim);
+    try {
+      await this.sql`
+        INSERT INTO coupon_card_claims (id, tier, category, business, contact_name, email, phone, offer, bundle, amount_cents, stripe_session_id, paid_at, created_at)
+        VALUES (${values.id}, ${values.tier}, ${values.category}, ${values.business}, ${values.contact_name}, ${values.email}, ${values.phone}, ${values.offer}, ${claim.bundle}, ${values.amount_cents}, ${values.stripe_session_id}, ${values.paid_at}, ${values.created_at})
+      `;
+    } catch {
+      const winner = (await this.listCouponCardClaims()).find(
+        (item) => item.category === input.category || input.tier === "featured" && item.tier === "featured" || input.tier === "hero" && item.tier === "hero"
+      );
+      if (winner) return winner;
+      throw new Error("Coupon card claim could not be recorded.");
+    }
+    return claim;
+  }
   async updateClaimRequest(id, updates) {
     await this.ensureInitialized();
     const rows = await this.sql`SELECT * FROM claim_requests WHERE id = ${id}`;
@@ -2043,37 +2199,37 @@ async createAdminEvent(input) {
     return { businesses: await this.listBusinesses(), reportedBugs: await this.listBugs() };
   }
 };
-function toBusinessParams(business) {
+function toBusinessParams(business2) {
   return {
-    id: business.id,
-    slug: business.slug || slugify(business.name),
-    name: business.name,
-    category: business.category,
-    description: business.description,
-    phone: business.phone,
-    email: business.email,
-    website: business.website || "",
-    address: business.address || "",
-    hours_json: toJson(business.hours ?? null),
-    logo_url: business.logoUrl || "",
-    images_json: toJson(business.images ?? []),
-    social_links_json: toJson(business.socialLinks ?? {}),
-    featured: business.featured ? 1 : 0,
-    cta_text: business.ctaText || "",
-    tier: business.tier,
-    owner_id: business.ownerId || "",
-    created_at: business.createdAt,
-    reviews_json: toJson(business.reviews ?? []),
-    events_json: toJson(business.events ?? []),
-    views_count: business.viewsCount || 0,
-    votes_count: business.votesCount || 0,
-    growth_credits_json: toJson(business.growthCredits ?? { shareClicks: 0, referralVisits: 0 }),
-    is_unclaimed: business.isUnclaimed ? 1 : 0,
-    is_registry_only: business.isRegistryOnly ? 1 : 0,
-    email_verified: business.emailVerified === false ? 0 : 1,
-    email_verified_at: business.emailVerifiedAt || "",
-    owner_notifications_enabled: business.notificationsEnabled === false ? 0 : 1,
-    owner_event_notifications_enabled: business.eventNotificationsEnabled === false ? 0 : 1
+    id: business2.id,
+    slug: business2.slug || slugify(business2.name),
+    name: business2.name,
+    category: business2.category,
+    description: business2.description,
+    phone: business2.phone,
+    email: business2.email,
+    website: business2.website || "",
+    address: business2.address || "",
+    hours_json: toJson(business2.hours ?? null),
+    logo_url: business2.logoUrl || "",
+    images_json: toJson(business2.images ?? []),
+    social_links_json: toJson(business2.socialLinks ?? {}),
+    featured: business2.featured ? 1 : 0,
+    cta_text: business2.ctaText || "",
+    tier: business2.tier,
+    owner_id: business2.ownerId || "",
+    created_at: business2.createdAt,
+    reviews_json: toJson(business2.reviews ?? []),
+    events_json: toJson(business2.events ?? []),
+    views_count: business2.viewsCount || 0,
+    votes_count: business2.votesCount || 0,
+    growth_credits_json: toJson(business2.growthCredits ?? { shareClicks: 0, referralVisits: 0 }),
+    is_unclaimed: business2.isUnclaimed ? 1 : 0,
+    is_registry_only: business2.isRegistryOnly ? 1 : 0,
+    email_verified: business2.emailVerified === false ? 0 : 1,
+    email_verified_at: business2.emailVerifiedAt || "",
+    owner_notifications_enabled: business2.notificationsEnabled === false ? 0 : 1,
+    owner_event_notifications_enabled: business2.eventNotificationsEnabled === false ? 0 : 1
   };
 }
 function toBugParams(bug) {
@@ -2104,7 +2260,7 @@ function toAdminEventParams(event) {
     created_at: event.createdAt
   };
 }
-    function createRepository(options = {}) {
+function createRepository(options = {}) {
   const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL;
   if (!options.dbPath && databaseUrl) {
     return new PostgresRepository(databaseUrl);
@@ -2561,20 +2717,117 @@ function createApp(options = {}) {
     }
     const businesses = await repository.listBusinesses();
     const ownedBusinesses = businesses.filter(
-      (business) => businessId && business.id === businessId || ownerId && business.ownerId === ownerId
+      (business2) => businessId && business2.id === businessId || ownerId && business2.ownerId === ownerId
     );
     if (ownedBusinesses.length === 0) {
       throw new Error("No matching business found for paid membership fulfillment.");
     }
-    const targetBusiness = ownedBusinesses.find((business) => business.id === businessId) || ownedBusinesses[0];
-    const additionalBusinesses = ownedBusinesses.filter((business) => business.id !== targetBusiness.id).slice(0, Math.max(0, addonQuantity));
-    const coveredIds = /* @__PURE__ */ new Set([targetBusiness.id, ...additionalBusinesses.map((business) => business.id)]);
-    const updated = await Promise.all(ownedBusinesses.filter((business) => coveredIds.has(business.id)).map(
-      (business) => repository.updateBusiness(business.id, { tier, featured: tier === "premium" })
+    const targetBusiness = ownedBusinesses.find((business2) => business2.id === businessId) || ownedBusinesses[0];
+    const additionalBusinesses = ownedBusinesses.filter((business2) => business2.id !== targetBusiness.id).slice(0, Math.max(0, addonQuantity));
+    const coveredIds = /* @__PURE__ */ new Set([targetBusiness.id, ...additionalBusinesses.map((business2) => business2.id)]);
+    const updated = await Promise.all(ownedBusinesses.filter((business2) => coveredIds.has(business2.id)).map(
+      (business2) => repository.updateBusiness(business2.id, { tier, featured: tier === "premium" })
     ));
     return updated.filter(Boolean);
   };
-  const fulfillJoinListingPayment = async (session, metadata) => { const interval = metadata.interval === "month" ? "month" : "year"; const tier = ["basic", "pro", "premium"].includes(metadata.tier || "") ? String(metadata.tier) : ""; if (!tier) { throw new Error("Join listing payment is missing a plan."); } const joinPlanAmounts = { basic: { month: 600, year: 6000 }, pro: { month: 1600, year: 16000 }, premium: { month: 2900, year: 29000 } }; const expectedAmount = joinPlanAmounts[tier][interval]; const blackFridayAmount = tier === "pro" && interval === "year" ? 6400 : tier === "premium" && interval === "year" ? 11600 : null; if (Number(session.amount_total) !== expectedAmount && Number(session.amount_total) !== blackFridayAmount) { throw new Error("Join listing payment amount mismatch."); } const email = String(metadata.email || session.customer_details?.email || "").trim().toLowerCase(); const businessName = String(metadata.business || "").trim(); if (!email || !businessName) { throw new Error("Join listing payment is missing buyer details."); } const businesses = await repository.listBusinesses(); const existing = businesses.find((business) => String(business.email || "").toLowerCase() === email && business.name.toLowerCase() === businessName.toLowerCase() && business.tier === tier); if (existing) return existing; const slugBase = businessName.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `business-${Date.now()}`; let slug = slugBase; let suffix = 2; while (businesses.some((business) => business.slug === slug)) { slug = `${slugBase}-${suffix}`; suffix += 1; } const business = await repository.createBusiness({ name: businessName, category: metadata.category || "Services", description: String(metadata.description || "").trim() || `${businessName} is a local business serving Celina and nearby North Texas neighbors.`, phone: metadata.phone || "", email, website: normalizeWebsiteUrl(metadata.website), tier, slug, isUnclaimed: true, emailVerified: true, emailVerifiedAt: new Date().toISOString(), logoUrl: "", images: [] }); try { await sendOwnerEmailMessage(email, businessName, joinListingPaymentEmail(business, String(metadata.name || businessName), tier, interval), "join-listing-paid", `${publicSiteUrl()}/business/${business.slug}`, parseGhlJoinPaymentTags()); } catch (error) { console.error("Join listing payment email failed:", error instanceof Error ? error.message : String(error)); } try { const adminEmail = adminNotificationEmail(); if (adminEmail) { await sendOwnerEmailMessage(adminEmail, "Celina Connection Admin", joinPaymentAdminEmail(business, String(metadata.name || businessName), tier, interval, Number(session.amount_total)), "join-listing-paid-admin", `${publicSiteUrl()}/business/${business.slug}`, parseGhlAdminNotificationTags()); } } catch (error) { console.error("Join listing paid admin notification failed:", error instanceof Error ? error.message : String(error)); } return business; }; app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), async (req2, res) => {
+  const fulfillJoinListingPayment = async (session, metadata) => {
+    const interval = metadata.interval === "month" ? "month" : "year";
+    const tier = ["basic", "pro", "premium"].includes(metadata.tier || "") ? String(metadata.tier) : "";
+    if (!tier) {
+      throw new Error("Join listing payment is missing a plan.");
+    }
+    const joinPlanAmounts = { basic: { month: 600, year: 6e3 }, pro: { month: 1600, year: 16e3 }, premium: { month: 2900, year: 29e3 } };
+    const expectedAmount = joinPlanAmounts[tier][interval];
+    const blackFridayAmount = tier === "pro" && interval === "year" ? 6400 : tier === "premium" && interval === "year" ? 11600 : null;
+    if (Number(session.amount_total) !== expectedAmount && Number(session.amount_total) !== blackFridayAmount) {
+      throw new Error("Join listing payment amount mismatch.");
+    }
+    const email = String(metadata.email || session.customer_details?.email || "").trim().toLowerCase();
+    const businessName = String(metadata.business || "").trim();
+    if (!email || !businessName) {
+      throw new Error("Join listing payment is missing buyer details.");
+    }
+    const businesses = await repository.listBusinesses();
+    const existing = businesses.find((business3) => String(business3.email || "").toLowerCase() === email && business3.name.toLowerCase() === businessName.toLowerCase() && business3.tier === tier);
+    if (existing) return existing;
+    const slugBase = businessName.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `business-${Date.now()}`;
+    let slug = slugBase;
+    let suffix = 2;
+    while (businesses.some((business3) => business3.slug === slug)) {
+      slug = `${slugBase}-${suffix}`;
+      suffix += 1;
+    }
+    const business2 = await repository.createBusiness({ name: businessName, category: metadata.category || "Services", description: String(metadata.description || "").trim() || `${businessName} is a local business serving Celina and nearby North Texas neighbors.`, phone: metadata.phone || "", email, website: normalizeWebsiteUrl(metadata.website), tier, slug, isUnclaimed: true, emailVerified: true, emailVerifiedAt: (/* @__PURE__ */ new Date()).toISOString(), logoUrl: "", images: [] });
+    try {
+      await sendOwnerEmailMessage(email, businessName, joinListingPaymentEmail(business2, String(metadata.name || businessName), tier, interval), "join-listing-paid", `${publicSiteUrl()}/business/${business2.slug}`, parseGhlJoinPaymentTags());
+    } catch (error) {
+      console.error("Join listing payment email failed:", error instanceof Error ? error.message : String(error));
+    }
+    try {
+      const adminEmail = adminNotificationEmail();
+      if (adminEmail) {
+        await sendOwnerEmailMessage(adminEmail, "Celina Connection Admin", joinPaymentAdminEmail(business2, String(metadata.name || businessName), tier, interval, Number(session.amount_total)), "join-listing-paid-admin", `${publicSiteUrl()}/business/${business2.slug}`, parseGhlAdminNotificationTags());
+      }
+    } catch (error) {
+      console.error("Join listing paid admin notification failed:", error instanceof Error ? error.message : String(error));
+    }
+    return business2;
+  };
+  const fulfillCouponCardPayment = async (session, metadata) => {
+    const tier = ["standard", "featured", "hero"].includes(metadata.tier || "") ? metadata.tier : null;
+    const category = String(metadata.category || "");
+    if (!tier || !COUPON_CARD_CATEGORIES.includes(category)) {
+      throw new Error("Coupon card payment is missing a valid tier or category.");
+    }
+    const bundle = metadata.bundle === "yes";
+    if (bundle && tier !== "standard") {
+      throw new Error("Coupon card bundle is Standard only.");
+    }
+    const validAmounts = couponCardValidAmounts(tier, bundle);
+    if (!validAmounts.includes(Number(session.amount_total))) {
+      throw new Error("Coupon card payment amount mismatch.");
+    }
+    const email = String(metadata.email || session.customer_details?.email || "").trim().toLowerCase();
+    const businessName = String(metadata.business || "").trim();
+    const offer = String(metadata.offer || "").trim();
+    if (!email || !businessName || !offer) {
+      throw new Error("Coupon card payment is missing buyer details.");
+    }
+    const priorClaims = await repository.listCouponCardClaims();
+    const alreadyRecorded = priorClaims.find((item) => item.stripeSessionId === session.id);
+    if (alreadyRecorded) return alreadyRecorded;
+    const claim = await repository.createCouponCardClaim({
+      tier,
+      category,
+      business: businessName,
+      contactName: String(metadata.contactName || businessName).slice(0, 200),
+      email,
+      phone: String(metadata.phone || "").slice(0, 100),
+      offer: offer.slice(0, 200),
+      bundle,
+      amountCents: Number(session.amount_total),
+      stripeSessionId: session.id
+    });
+    if (claim.stripeSessionId !== session.id) {
+      console.warn("Coupon card payment for an already-claimed slot:", category, tier, session.id);
+      return claim;
+    }
+    try {
+      await sendOwnerEmailMessage(email, businessName, couponCardPaymentEmail({ business: businessName, category, tier, offer, bundle }, Number(session.amount_total)), "coupon-card-paid", `${publicSiteUrl()}/coupon-card`, parseGhlCouponCardTags());
+    } catch (error) {
+      console.error("Coupon card payment email failed:", error instanceof Error ? error.message : String(error));
+    }
+    try {
+      const adminEmail = adminNotificationEmail();
+      if (adminEmail) {
+        await sendOwnerEmailMessage(adminEmail, "Celina Connection Admin", couponCardPaymentAdminEmail({ business: businessName, contactName: String(metadata.contactName || businessName), email, phone: String(metadata.phone || ""), category, tier, offer, bundle }, Number(session.amount_total)), "coupon-card-paid-admin", `${publicSiteUrl()}/coupon-card`, parseGhlAdminNotificationTags());
+      }
+    } catch (error) {
+      console.error("Coupon card paid admin notification failed:", error instanceof Error ? error.message : String(error));
+    }
+    return claim;
+  };
+  app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), async (req2, res) => {
     const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
     if (!webhookSecret) {
       return res.status(503).json({ error: "Stripe webhook handling is not configured." });
@@ -2595,15 +2848,22 @@ function createApp(options = {}) {
         const session = event.data.object;
         if (session.mode === "subscription" && session.payment_status === "paid" && Number(session.amount_total) > 0) {
           const metadata = session.metadata || {};
-          if (metadata.purchaseType === "join_listing" && !metadata.businessId) { await fulfillJoinListingPayment(session, metadata); } else { await applyPaidMembership({
-            tier: metadata.tier || "",
-            businessId: metadata.businessId || void 0,
-            ownerId: metadata.userId || void 0,
-            addonQuantity: Number(metadata.addonQuantity || 0) }); }
+          if (metadata.purchaseType === "join_listing" && !metadata.businessId) {
+            await fulfillJoinListingPayment(session, metadata);
+          } else {
+            await applyPaidMembership({
+              tier: metadata.tier || "",
+              businessId: metadata.businessId || void 0,
+              ownerId: metadata.userId || void 0,
+              addonQuantity: Number(metadata.addonQuantity || 0)
+            });
+          }
         } else if (session.mode === "payment" && session.payment_status === "paid") {
           const metadata = session.metadata || {};
+          if (metadata.purchaseType === "coupon_card") {
+            await fulfillCouponCardPayment(session, metadata);
+          }
           if (metadata.purchaseType === "event_promotion" && metadata.businessId && metadata.eventId) {
-            const business = await repository.getBusiness(metadata.businessId);
             if (business) {
               const now = (/* @__PURE__ */ new Date()).toISOString();
               const nextEvents = (business.events || []).map((listingEvent) => {
@@ -2708,22 +2968,22 @@ function createApp(options = {}) {
   const passwordResetUrlFor = (token) => `${(process.env.PUBLIC_SITE_URL || "https://www.celinaconnection.com").replace(/\/$/, "")}/reset-password?token=${encodeURIComponent(token)}`;
   const publicSiteUrl = () => (process.env.PUBLIC_SITE_URL || "https://www.celinaconnection.com").replace(/\/$/, "");
   const emailHtmlEscape = (value) => String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const ownerVerificationEmail = (business, verificationUrl) => {
+  const ownerVerificationEmail = (business2, verificationUrl) => {
     const details = [
-      ["Business", business.name],
-      ["Category", business.category],
-      ["Phone", business.phone],
-      ["Address", business.address || "Not provided yet"],
-      ["Starting plan", business.tier || "free"],
-      ["Profile image", business.logoUrl ? "Received" : "Needed"],
-      ["Banner image", Array.isArray(business.images) && business.images.length > 0 ? "Received" : "Needed"]
+      ["Business", business2.name],
+      ["Category", business2.category],
+      ["Phone", business2.phone],
+      ["Address", business2.address || "Not provided yet"],
+      ["Starting plan", business2.tier || "free"],
+      ["Profile image", business2.logoUrl ? "Received" : "Needed"],
+      ["Banner image", Array.isArray(business2.images) && business2.images.length > 0 ? "Received" : "Needed"]
     ];
     const rows = details.map(([label, value]) => `<tr><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#334155;">${emailHtmlEscape(label)}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;color:#0f172a;">${emailHtmlEscape(value)}</td></tr>`).join("");
     const textDetails = details.map(([label, value]) => `${label}: ${value}`).join("\n");
     return {
       subject: "Welcome to Celina Connection",
-      html: `<p>Welcome to Celina Connection, and thank you for adding ${emailHtmlEscape(business.name)} to the local directory.</p><p>Please verify your email to activate your owner login. This keeps listings safer for local business owners and Celina neighbors.</p><p><a href="${emailHtmlEscape(verificationUrl)}">Verify my email</a></p><p>This link expires in 24 hours.</p><p><strong>Your submitted listing details:</strong></p><table style="border-collapse:collapse;width:100%;max-width:680px;">${rows}</table><p><strong>What happens next:</strong><br />After verification, you can sign in to update your profile, manage photos, add events, and choose a paid plan when you are ready for more visibility.</p><p>If anything looks off, reply to this email and the Celina Connection team will help.</p>`,
-      text: `Welcome to Celina Connection, and thank you for adding ${business.name} to the local directory.
+      html: `<p>Welcome to Celina Connection, and thank you for adding ${emailHtmlEscape(business2.name)} to the local directory.</p><p>Please verify your email to activate your owner login. This keeps listings safer for local business owners and Celina neighbors.</p><p><a href="${emailHtmlEscape(verificationUrl)}">Verify my email</a></p><p>This link expires in 24 hours.</p><p><strong>Your submitted listing details:</strong></p><table style="border-collapse:collapse;width:100%;max-width:680px;">${rows}</table><p><strong>What happens next:</strong><br />After verification, you can sign in to update your profile, manage photos, add events, and choose a paid plan when you are ready for more visibility.</p><p>If anything looks off, reply to this email and the Celina Connection team will help.</p>`,
+      text: `Welcome to Celina Connection, and thank you for adding ${business2.name} to the local directory.
 
 Please verify your email to activate your owner login: ${verificationUrl}
 
@@ -2738,32 +2998,32 @@ After verification, you can sign in to update your profile, manage photos, add e
 If anything looks off, reply to this email and the Celina Connection team will help.`
     };
   };
-  const newOwnerAdminNotificationEmail = (business) => {
+  const newOwnerAdminNotificationEmail = (business2) => {
     const submittedAt = (/* @__PURE__ */ new Date()).toLocaleString("en-US", { timeZone: "America/Chicago" });
     const adminUrl = `${publicSiteUrl()}/admin-login`;
     const details = [
-      ["Business", business.name],
-      ["Category", business.category],
-      ["Owner email", business.email],
-      ["Phone", business.phone],
-      ["Address", business.address || "Not provided"],
-      ["Website", business.website || "Not provided"],
-      ["Starting tier", business.tier || "free"],
-      ["Listing ID", business.id],
+      ["Business", business2.name],
+      ["Category", business2.category],
+      ["Owner email", business2.email],
+      ["Phone", business2.phone],
+      ["Address", business2.address || "Not provided"],
+      ["Website", business2.website || "Not provided"],
+      ["Starting tier", business2.tier || "free"],
+      ["Listing ID", business2.id],
       ["Submitted", submittedAt],
-      ["Profile image", business.logoUrl ? "Provided" : "Missing"],
-      ["Banner image", Array.isArray(business.images) && business.images.length > 0 ? "Provided" : "Missing"]
+      ["Profile image", business2.logoUrl ? "Provided" : "Missing"],
+      ["Banner image", Array.isArray(business2.images) && business2.images.length > 0 ? "Provided" : "Missing"]
     ];
     const rows = details.map(([label, value]) => `<tr><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;font-weight:700;color:#334155;">${emailHtmlEscape(label)}</td><td style="padding:6px 10px;border-bottom:1px solid #e2e8f0;color:#0f172a;">${emailHtmlEscape(value)}</td></tr>`).join("");
     const textDetails = details.map(([label, value]) => `${label}: ${value}`).join("\n");
     return {
-      subject: `New Celina Connection user: ${business.name}`,
-      html: `<p>A new business owner registered on Celina Connection and is waiting on email verification.</p><table style="border-collapse:collapse;width:100%;max-width:680px;">${rows}</table><p><strong>Description:</strong><br />${emailHtmlEscape(business.description || "Not provided")}</p><p><strong>Suggested review:</strong><br />Confirm the business is Celina-area relevant, review the submitted profile and banner images, check the category, then approve or follow up from the admin dashboard.</p><p><a href="${emailHtmlEscape(adminUrl)}">Open Celina Connection admin</a></p>`,
+      subject: `New Celina Connection user: ${business2.name}`,
+      html: `<p>A new business owner registered on Celina Connection and is waiting on email verification.</p><table style="border-collapse:collapse;width:100%;max-width:680px;">${rows}</table><p><strong>Description:</strong><br />${emailHtmlEscape(business2.description || "Not provided")}</p><p><strong>Suggested review:</strong><br />Confirm the business is Celina-area relevant, review the submitted profile and banner images, check the category, then approve or follow up from the admin dashboard.</p><p><a href="${emailHtmlEscape(adminUrl)}">Open Celina Connection admin</a></p>`,
       text: `A new business owner registered on Celina Connection and is waiting on email verification.
 
 ${textDetails}
 
-Description: ${business.description || "Not provided"}
+Description: ${business2.description || "Not provided"}
 
 Suggested review: Confirm the business is Celina-area relevant, review the submitted profile and banner images, check the category, then approve or follow up from the admin dashboard.
 
@@ -2779,9 +3039,18 @@ Choose a new owner password: ${resetUrl}
 
 This link expires in 1 hour. If you did not request it, you can ignore this email.`
   });
-  const joinPlanLabel = (tier, interval) => { const prices = { basic: ["$6/month", "$60/year"], pro: ["$16/month", "$160/year"], premium: ["$29/month", "$290/year"] }; const name = tier === "pro" ? "Pro" : tier === "premium" ? "Premium" : "Basic"; const price = (prices[tier] || prices.basic)[interval === "year" ? 1 : 0]; return `${name} \u2014 ${interval === "year" ? "Annual" : "Monthly"} ${price}`; }; const joinListingPaymentEmail = (business, contactName, tier, interval) => { const listingUrl = `${publicSiteUrl()}/business/${business.slug}`; const planLabel = joinPlanLabel(tier, interval); return { subject: `Your Celina Connection listing is live \u2014 ${business.name}`, html: `<p>Hi ${emailHtmlEscape(contactName)},</p><p>Thank you \u2014 your payment is confirmed and <strong>${emailHtmlEscape(business.name)}</strong> is now live in the Celina Connection directory (${planLabel}).</p><p><a href="${emailHtmlEscape(listingUrl)}">View your listing</a></p><p><strong>To manage your listing</strong> (add photos, edit details): open your listing page and click <strong>Claim this listing</strong>, then send the claim. Once the team approves it, they will send you your owner login. Please do not register again from the join form \u2014 your listing already exists, and claiming is the way in.</p><p><strong>Important:</strong> add your logo and banner images as soon as you can claim the listing. Claimed listings without photos are hidden from the directory until the photos are added.</p><p>If anything looks off, reply to this email and the Celina Connection team will help.</p>`, text: `Hi ${contactName},
+  const joinPlanLabel = (tier, interval) => {
+    const prices = { basic: ["$6/month", "$60/year"], pro: ["$16/month", "$160/year"], premium: ["$29/month", "$290/year"] };
+    const name = tier === "pro" ? "Pro" : tier === "premium" ? "Premium" : "Basic";
+    const price = (prices[tier] || prices.basic)[interval === "year" ? 1 : 0];
+    return `${name} \u2014 ${interval === "year" ? "Annual" : "Monthly"} ${price}`;
+  };
+  const joinListingPaymentEmail = (business2, contactName, tier, interval) => {
+    const listingUrl = `${publicSiteUrl()}/business/${business2.slug}`;
+    const planLabel = joinPlanLabel(tier, interval);
+    return { subject: `Your Celina Connection listing is live \u2014 ${business2.name}`, html: `<p>Hi ${emailHtmlEscape(contactName)},</p><p>Thank you \u2014 your payment is confirmed and <strong>${emailHtmlEscape(business2.name)}</strong> is now live in the Celina Connection directory (${planLabel}).</p><p><a href="${emailHtmlEscape(listingUrl)}">View your listing</a></p><p><strong>To manage your listing</strong> (add photos, edit details): open your listing page and click <strong>Claim this listing</strong>, then send the claim. Once the team approves it, they will send you your owner login. Please do not register again from the join form \u2014 your listing already exists, and claiming is the way in.</p><p><strong>Important:</strong> add your logo and banner images as soon as you can claim the listing. Claimed listings without photos are hidden from the directory until the photos are added.</p><p>If anything looks off, reply to this email and the Celina Connection team will help.</p>`, text: `Hi ${contactName},
 
-Thank you \u2014 your payment is confirmed and ${business.name} is now live in the Celina Connection directory (${planLabel}).
+Thank you \u2014 your payment is confirmed and ${business2.name} is now live in the Celina Connection directory (${planLabel}).
 
 View your listing: ${listingUrl}
 
@@ -2789,14 +3058,49 @@ To manage your listing (add photos, edit details): open your listing page and cl
 
 Important: add your logo and banner images as soon as you can claim the listing. Claimed listings without photos are hidden from the directory until the photos are added.
 
-If anything looks off, reply to this email and the Celina Connection team will help.`, }; }; const joinPaymentAdminEmail = (business, contactName, tier, interval, amountCents) => { const listingUrl = `${publicSiteUrl()}/business/${business.slug}`; const planLabel = joinPlanLabel(tier, interval); return { subject: `Paid listing: ${business.name} \u2014 ${planLabel}`, html: `<p>A new directory listing was just paid for on Celina Connection.</p><p><strong>Business:</strong> ${emailHtmlEscape(business.name)}<br /><strong>Contact:</strong> ${emailHtmlEscape(contactName)} (${emailHtmlEscape(business.email)})<br /><strong>Plan:</strong> ${planLabel} ($${(amountCents / 100).toFixed(2)})<br /><strong>Listing:</strong> <a href="${emailHtmlEscape(listingUrl)}">${emailHtmlEscape(listingUrl)}</a></p><p>The listing is live in the directory as an unclaimed listing. If the buyer claims it, approve the claim in the admin dashboard and set their owner password \u2014 and remind them to add a logo and banner, or the listing will be hidden once claimed.</p>`, text: `A new directory listing was just paid for on Celina Connection.
+If anything looks off, reply to this email and the Celina Connection team will help.` };
+  };
+  const couponCardPaymentEmail = (claim, amountCents) => {
+    const tierLabel = couponCardTierLabel(claim.tier);
+    return {
+      subject: `Your Celina Coupon Card slot is locked \u2014 ${claim.business}`,
+      html: `<p>Hi ${emailHtmlEscape(claim.business)},</p><p>Thank you \u2014 your payment of $${(amountCents / 100).toFixed(2)} is confirmed and your <strong>${emailHtmlEscape(tierLabel)}</strong> coupon slot is locked for <strong>${emailHtmlEscape(claim.category)}</strong> on the Celina Coupon Card.</p><p><strong>Your coupon offer (as printed):</strong> ${emailHtmlEscape(claim.offer)}</p>${claim.bundle ? "<p>This locks your category for three drops, paid up front.</p>" : ""}<p>The first batch ships January 1, 2027. If anything looks off, reply to this email and the Celina Connection team will help.</p>`,
+      text: `Thank you \u2014 your payment of $${(amountCents / 100).toFixed(2)} is confirmed and your ${tierLabel} coupon slot is locked for ${claim.category} on the Celina Coupon Card.
 
-Business: ${business.name}
-Contact: ${contactName} (${business.email})
+Your coupon offer (as printed): ${claim.offer}
+${claim.bundle ? "This locks your category for three drops, paid up front.\n" : ""}The first batch ships January 1, 2027. If anything looks off, reply to this email and the Celina Connection team will help.`
+    };
+  };
+  const couponCardPaymentAdminEmail = (claim, amountCents) => {
+    const tierLabel = couponCardTierLabel(claim.tier);
+    return {
+      subject: `Coupon Card paid: ${claim.business} \u2014 ${tierLabel} / ${claim.category}`,
+      html: `<p>A Celina Coupon Card slot was just paid for on Celina Connection.</p><p><strong>Business:</strong> ${emailHtmlEscape(claim.business)}<br /><strong>Contact:</strong> ${emailHtmlEscape(claim.contactName)} (${emailHtmlEscape(claim.email)}${claim.phone ? `, ${emailHtmlEscape(claim.phone)}` : ""})<br /><strong>Tier:</strong> ${emailHtmlEscape(tierLabel)}${claim.bundle ? " (3-drop bundle)" : ""}<br /><strong>Category:</strong> ${emailHtmlEscape(claim.category)}<br /><strong>Amount:</strong> $${(amountCents / 100).toFixed(2)}<br /><strong>Offer:</strong> ${emailHtmlEscape(claim.offer)}</p><p>Review the claim in the coupon card records and confirm the artwork slot for the January 1, 2027 drop.</p>`,
+      text: `A Celina Coupon Card slot was just paid for on Celina Connection.
+
+Business: ${claim.business}
+Contact: ${claim.contactName} (${claim.email}${claim.phone ? `, ${claim.phone}` : ""})
+Tier: ${tierLabel}${claim.bundle ? " (3-drop bundle)" : ""}
+Category: ${claim.category}
+Amount: $${(amountCents / 100).toFixed(2)}
+Offer: ${claim.offer}
+
+Review the claim in the coupon card records and confirm the artwork slot for the January 1, 2027 drop.`
+    };
+  };
+  const joinPaymentAdminEmail = (business2, contactName, tier, interval, amountCents) => {
+    const listingUrl = `${publicSiteUrl()}/business/${business2.slug}`;
+    const planLabel = joinPlanLabel(tier, interval);
+    return { subject: `Paid listing: ${business2.name} \u2014 ${planLabel}`, html: `<p>A new directory listing was just paid for on Celina Connection.</p><p><strong>Business:</strong> ${emailHtmlEscape(business2.name)}<br /><strong>Contact:</strong> ${emailHtmlEscape(contactName)} (${emailHtmlEscape(business2.email)})<br /><strong>Plan:</strong> ${planLabel} ($${(amountCents / 100).toFixed(2)})<br /><strong>Listing:</strong> <a href="${emailHtmlEscape(listingUrl)}">${emailHtmlEscape(listingUrl)}</a></p><p>The listing is live in the directory as an unclaimed listing. If the buyer claims it, approve the claim in the admin dashboard and set their owner password \u2014 and remind them to add a logo and banner, or the listing will be hidden once claimed.</p>`, text: `A new directory listing was just paid for on Celina Connection.
+
+Business: ${business2.name}
+Contact: ${contactName} (${business2.email})
 Plan: ${planLabel} ($${(amountCents / 100).toFixed(2)})
 Listing: ${listingUrl}
 
-The listing is live in the directory as an unclaimed listing. If the buyer claims it, approve the claim in the admin dashboard and set their owner password \u2014 and remind them to add a logo and banner, or the listing will be hidden once claimed.`, }; }; const emailDeliveryTimeoutMs = () => Math.max(500, Number(process.env.EMAIL_DELIVERY_TIMEOUT_MS || 8e3));
+The listing is live in the directory as an unclaimed listing. If the buyer claims it, approve the claim in the admin dashboard and set their owner password \u2014 and remind them to add a logo and banner, or the listing will be hidden once claimed.` };
+  };
+  const emailDeliveryTimeoutMs = () => Math.max(500, Number(process.env.EMAIL_DELIVERY_TIMEOUT_MS || 8e3));
   const petitionDatabaseTimeoutMs = () => Math.max(500, Number(process.env.PETITION_DATABASE_TIMEOUT_MS || 3500));
   const withPetitionDatabaseTimeout = async (operation) => Promise.race([
     Promise.resolve(operation),
@@ -2810,7 +3114,9 @@ The listing is live in the directory as an unclaimed listing. If the buyer claim
   });
   const parseGhlTags = () => (process.env.GHL_WELCOME_TAGS || "celina-connection,owner-registration").split(",").map((tag) => tag.trim()).filter(Boolean);
   const parseGhlAdminNotificationTags = () => (process.env.GHL_ADMIN_NOTIFICATION_TAGS || "celina-connection,admin-notification,new-owner-registration").split(",").map((tag) => tag.trim()).filter(Boolean);
-  const parseGhlJoinPaymentTags = () => (process.env.GHL_JOIN_PAYMENT_TAGS || "celina-connection,registration,paid-listing").split(",").map((tag) => tag.trim()).filter(Boolean); const parseGhlPasswordResetTags = () => (process.env.GHL_PASSWORD_RESET_TAGS || "celina-connection,password-reset").split(",").map((tag) => tag.trim()).filter(Boolean);
+  const parseGhlJoinPaymentTags = () => (process.env.GHL_JOIN_PAYMENT_TAGS || "celina-connection,registration,paid-listing").split(",").map((tag) => tag.trim()).filter(Boolean);
+  const parseGhlCouponCardTags = () => (process.env.GHL_COUPON_CARD_PAYMENT_TAGS || "celina-connection,coupon-card,paid").split(",").map((tag) => tag.trim()).filter(Boolean);
+  const parseGhlPasswordResetTags = () => (process.env.GHL_PASSWORD_RESET_TAGS || "celina-connection,password-reset").split(",").map((tag) => tag.trim()).filter(Boolean);
   const parseGhlMissingImagesTags = () => (process.env.GHL_MISSING_IMAGES_TAGS || "celina-connection,missing-listing-images,72-hour-image-notice").split(",").map((tag) => tag.trim()).filter(Boolean);
   const parseGhlClaimRequestTags = () => (process.env.GHL_CLAIM_REQUEST_TAGS || "celina-connection,admin-notification,claim-request").split(",").map((tag) => tag.trim()).filter(Boolean);
   const parseGhlPetitionNotificationTags = () => (process.env.GHL_PETITION_NOTIFICATION_TAGS || "celina-connection,admin-notification,petition-signature").split(",").map((tag) => tag.trim()).filter(Boolean);
@@ -2820,22 +3126,22 @@ The listing is live in the directory as an unclaimed listing. If the buyer claim
     const value = String(email || "").trim().toLowerCase();
     return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) && !value.endsWith("@example.com");
   };
-  const sendOwnerEngagementNotification = async (business, action) => {
-    if (!business?.notificationsEnabled || !isDeliverableOwnerEmail(business.email)) return;
+  const sendOwnerEngagementNotification = async (business2, action) => {
+    if (!business2?.notificationsEnabled || !isDeliverableOwnerEmail(business2.email)) return;
     const actionLabel = action === "like" ? "liked your listing" : "shared your listing";
-    const listingUrl = `${publicSiteUrl()}/business/${business.slug || business.id}`;
+    const listingUrl = `${publicSiteUrl()}/business/${business2.slug || business2.id}`;
     const message = {
-      subject: `${business.name} just got a little more love on Celina Connection`,
+      subject: `${business2.name} just got a little more love on Celina Connection`,
       html: `<p>Great news \u2014 someone just <strong>${actionLabel}</strong> on Celina Connection.</p><p>Keep the momentum going by adding fresh photos, replying to reviews, and sharing your referral link.</p><p><a href="${emailHtmlEscape(listingUrl)}">View your listing</a> &nbsp; <a href="${emailHtmlEscape(`${publicSiteUrl()}/owner-login`)}">Open owner dashboard</a></p>`,
       text: `Great news \u2014 someone just ${actionLabel} on Celina Connection.
 
 View your listing: ${listingUrl}
 Open your owner dashboard: ${publicSiteUrl()}/owner-login`
     };
-    await sendOwnerEmailMessage(String(business.email), String(business.name || "Celina business"), message, `owner-${action}`, listingUrl, parseGhlOwnerEngagementTags());
+    await sendOwnerEmailMessage(String(business2.email), String(business2.name || "Celina business"), message, `owner-${action}`, listingUrl, parseGhlOwnerEngagementTags());
   };
   const adminNotificationEmail = () => String(process.env.CELINA_ADMIN_NOTIFICATION_EMAIL || process.env.ADMIN_NOTIFICATION_EMAIL || "info@celinaconnection.com").trim();
-  const missingListingVisualsEmail = (business, deadline) => {
+  const missingListingVisualsEmail = (business2, deadline) => {
     const deadlineLabel = deadline.toLocaleString("en-US", {
       timeZone: "America/Chicago",
       weekday: "long",
@@ -2847,14 +3153,14 @@ Open your owner dashboard: ${publicSiteUrl()}/owner-login`
     });
     const dashboardUrl = `${publicSiteUrl()}/dashboard`;
     const missingItems = [
-      !String(business.logoUrl || "").trim() ? "profile image" : "",
-      !Array.isArray(business.images) || !business.images.some((image) => String(image || "").trim()) ? "banner image" : ""
+      !String(business2.logoUrl || "").trim() ? "profile image" : "",
+      !Array.isArray(business2.images) || !business2.images.some((image) => String(image || "").trim()) ? "banner image" : ""
     ].filter(Boolean);
     const missingText = missingItems.length ? missingItems.join(" and ") : "required listing images";
     return {
       subject: "Action needed: add photos to keep your Celina Connection listing visible",
-      html: `<p>Hi ${emailHtmlEscape(business.name || "there")},</p><p>We are getting Celina Connection ready for local launch, and every active listing needs both a profile image and a banner image so neighbors can recognize the business at a glance.</p><p>Your listing is currently missing: <strong>${emailHtmlEscape(missingText)}</strong>.</p><p>Please sign in and add the missing image${missingItems.length === 1 ? "" : "s"} by <strong>${emailHtmlEscape(deadlineLabel)}</strong>. Listings without the required visuals may be hidden until the photos are added.</p><p><a href="${emailHtmlEscape(dashboardUrl)}">Update my listing</a></p><p>Need help choosing a photo? Reply to this email and the Celina Connection team can point you in the right direction.</p>`,
-      text: `Hi ${business.name || "there"},
+      html: `<p>Hi ${emailHtmlEscape(business2.name || "there")},</p><p>We are getting Celina Connection ready for local launch, and every active listing needs both a profile image and a banner image so neighbors can recognize the business at a glance.</p><p>Your listing is currently missing: <strong>${emailHtmlEscape(missingText)}</strong>.</p><p>Please sign in and add the missing image${missingItems.length === 1 ? "" : "s"} by <strong>${emailHtmlEscape(deadlineLabel)}</strong>. Listings without the required visuals may be hidden until the photos are added.</p><p><a href="${emailHtmlEscape(dashboardUrl)}">Update my listing</a></p><p>Need help choosing a photo? Reply to this email and the Celina Connection team can point you in the right direction.</p>`,
+      text: `Hi ${business2.name || "there"},
 
 We are getting Celina Connection ready for local launch, and every active listing needs both a profile image and a banner image so neighbors can recognize the business at a glance.
 
@@ -3019,36 +3325,36 @@ Need help choosing a photo? Reply to this email and the Celina Connection team c
     }
     console.info(`[${logLabel}] ${email} (${businessName}): ${fallbackUrl}`);
   };
-  const sendOwnerVerificationEmail = async (email, business, verificationUrl) => {
-    await sendOwnerEmailMessage(email, String(business.name || "New listing"), ownerVerificationEmail(business, verificationUrl), "email-verification", verificationUrl);
+  const sendOwnerVerificationEmail = async (email, business2, verificationUrl) => {
+    await sendOwnerEmailMessage(email, String(business2.name || "New listing"), ownerVerificationEmail(business2, verificationUrl), "email-verification", verificationUrl);
   };
   const sendOwnerPasswordResetEmail = async (email, businessName, resetUrl) => {
     await sendOwnerEmailMessage(email, businessName, ownerPasswordResetEmail(businessName, resetUrl), "password-reset", resetUrl, parseGhlPasswordResetTags());
   };
-  const sendAdminNewOwnerNotification = async (business) => {
+  const sendAdminNewOwnerNotification = async (business2) => {
     const hasGhlConfig = !!((process.env.GHL_API_KEY || process.env.GOHIGHLEVEL_API_KEY || process.env.LEADCONNECTOR_API_KEY) && (process.env.GHL_LOCATION_ID || process.env.GOHIGHLEVEL_LOCATION_ID || process.env.LEADCONNECTOR_LOCATION_ID));
     const adminEmail = String(process.env.CELINA_ADMIN_NOTIFICATION_EMAIL || process.env.ADMIN_NOTIFICATION_EMAIL || (hasGhlConfig ? "info@celinaconnection.com" : "")).trim();
     if (!adminEmail) {
-      console.info(`[new-owner-admin-notification] Admin notification email is not configured. Review ${business?.name || "new listing"} in admin.`);
+      console.info(`[new-owner-admin-notification] Admin notification email is not configured. Review ${business2?.name || "new listing"} in admin.`);
       return;
     }
     await sendOwnerEmailMessage(
       adminEmail,
       "Celina Connection Admin",
-      newOwnerAdminNotificationEmail(business),
+      newOwnerAdminNotificationEmail(business2),
       "new-owner-admin-notification",
       `${publicSiteUrl()}/admin-login`,
       parseGhlAdminNotificationTags()
     );
   };
-  const sendMissingListingVisualsNotification = async (business, deadline) => {
-    await sendEmailViaGhl(String(business.email), String(business.name || "Celina business"), missingListingVisualsEmail(business, deadline), parseGhlMissingImagesTags());
+  const sendMissingListingVisualsNotification = async (business2, deadline) => {
+    await sendEmailViaGhl(String(business2.email), String(business2.name || "Celina business"), missingListingVisualsEmail(business2, deadline), parseGhlMissingImagesTags());
   };
-  const sendAdminClaimRequestNotification = async (claim, business) => {
+  const sendAdminClaimRequestNotification = async (claim, business2) => {
     const adminEmail = adminNotificationEmail();
     if (!adminEmail) return;
     const adminUrl = `${publicSiteUrl()}/admin-login`;
-    const businessName = business?.name || claim.businessId || "Unknown listing";
+    const businessName = business2?.name || claim.businessId || "Unknown listing";
     const message = {
       subject: `New listing claim request: ${businessName}`,
       html: `<p>A business owner requested access to a Celina Connection listing.</p><p><strong>Business:</strong> ${emailHtmlEscape(businessName)}<br /><strong>Requester:</strong> ${emailHtmlEscape(claim.requesterName)}<br /><strong>Email:</strong> ${emailHtmlEscape(claim.requesterEmail)}<br /><strong>Phone:</strong> ${emailHtmlEscape(claim.requesterPhone)}<br /><strong>Role:</strong> ${emailHtmlEscape(claim.role)}</p><p><strong>Notes:</strong><br />${emailHtmlEscape(claim.notes || "No notes provided.")}</p><p><a href="${emailHtmlEscape(adminUrl)}">Review this claim in admin</a></p>`,
@@ -3087,28 +3393,28 @@ Open petition signatures: ${adminUrl}`
     };
     await sendEmailViaGhl(adminEmail, "Celina Connection Admin", message, parseGhlPetitionNotificationTags());
   };
-  const sendEventPromotionNotifications = async (business, event, ownerEmail) => {
+  const sendEventPromotionNotifications = async (business2, event, ownerEmail) => {
     const adminEmail = adminNotificationEmail();
     const eventName = event?.title || event?.name || "Local event";
     const eventDate = event?.eventDate || event?.date || "Date not provided";
     const ownerMessage = {
       subject: `Event promotion received: ${eventName}`,
-      html: `<p>We received your Celina Connection event promotion for <strong>${emailHtmlEscape(eventName)}</strong>.</p><p>The team will review the event details before it appears publicly. Event promotions expire after the event date.</p><p><strong>Business:</strong> ${emailHtmlEscape(business?.name || "Your business")}<br /><strong>Event date:</strong> ${emailHtmlEscape(eventDate)}</p>`,
+      html: `<p>We received your Celina Connection event promotion for <strong>${emailHtmlEscape(eventName)}</strong>.</p><p>The team will review the event details before it appears publicly. Event promotions expire after the event date.</p><p><strong>Business:</strong> ${emailHtmlEscape(business2?.name || "Your business")}<br /><strong>Event date:</strong> ${emailHtmlEscape(eventDate)}</p>`,
       text: `We received your Celina Connection event promotion for ${eventName}.
 
 The team will review the event details before it appears publicly. Event promotions expire after the event date.
 
-Business: ${business?.name || "Your business"}
+Business: ${business2?.name || "Your business"}
 Event date: ${eventDate}`
     };
-    await sendEmailViaGhl(ownerEmail, String(business?.name || "Celina business"), ownerMessage, parseGhlEventPromotionTags());
+    await sendEmailViaGhl(ownerEmail, String(business2?.name || "Celina business"), ownerMessage, parseGhlEventPromotionTags());
     if (!adminEmail) return;
     const adminMessage = {
       subject: `Event promotion purchase: ${eventName}`,
-      html: `<p>A paid event promotion was received on Celina Connection.</p><p><strong>Business:</strong> ${emailHtmlEscape(business?.name || "Unknown business")}<br /><strong>Owner email:</strong> ${emailHtmlEscape(ownerEmail)}<br /><strong>Event:</strong> ${emailHtmlEscape(eventName)}<br /><strong>Event date:</strong> ${emailHtmlEscape(eventDate)}</p><p><a href="${emailHtmlEscape(`${publicSiteUrl()}/admin-login`)}">Open Celina Connection admin</a></p>`,
+      html: `<p>A paid event promotion was received on Celina Connection.</p><p><strong>Business:</strong> ${emailHtmlEscape(business2?.name || "Unknown business")}<br /><strong>Owner email:</strong> ${emailHtmlEscape(ownerEmail)}<br /><strong>Event:</strong> ${emailHtmlEscape(eventName)}<br /><strong>Event date:</strong> ${emailHtmlEscape(eventDate)}</p><p><a href="${emailHtmlEscape(`${publicSiteUrl()}/admin-login`)}">Open Celina Connection admin</a></p>`,
       text: `A paid event promotion was received on Celina Connection.
 
-Business: ${business?.name || "Unknown business"}
+Business: ${business2?.name || "Unknown business"}
 Owner email: ${ownerEmail}
 Event: ${eventName}
 Event date: ${eventDate}
@@ -3117,8 +3423,8 @@ Open admin: ${publicSiteUrl()}/admin-login`
     };
     await sendEmailViaGhl(adminEmail, "Celina Connection Admin", adminMessage, parseGhlEventPromotionTags());
   };
-  const ownerVerificationResponse = (business, verificationUrl) => {
-    const { ownerPasswordHash: _ownerPasswordHash, ...safeBusiness } = business;
+  const ownerVerificationResponse = (business2, verificationUrl) => {
+    const { ownerPasswordHash: _ownerPasswordHash, ...safeBusiness } = business2;
     return {
       business: safeBusiness,
       requiresEmailVerification: true,
@@ -3162,12 +3468,12 @@ Open admin: ${publicSiteUrl()}/admin-login`
     return ownerId;
   };
   const ownerCookie = (session) => `${ownerCookieName}=${encodeURIComponent(session)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${sessionMaxAgeSeconds}${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
-  const makeCurrentUser = (business) => business ? {
-    id: business.ownerId,
-    email: business.email,
-    businessName: business.name,
-    businessId: business.id,
-    tier: business.tier,
+  const makeCurrentUser = (business2) => business2 ? {
+    id: business2.ownerId,
+    email: business2.email,
+    businessName: business2.name,
+    businessId: business2.id,
+    tier: business2.tier,
     isLoggedIn: true,
     role: "owner"
   } : null;
@@ -3246,7 +3552,7 @@ Open admin: ${publicSiteUrl()}/admin-login`
     }
     return allowed;
   };
-  const hasRequiredListingVisuals = (business) => Boolean(String(business.logoUrl || "").trim()) && Array.isArray(business.images) && business.images.some((image) => Boolean(String(image || "").trim()));
+  const hasRequiredListingVisuals = (business2) => Boolean(String(business2.logoUrl || "").trim()) && Array.isArray(business2.images) && business2.images.some((image) => Boolean(String(image || "").trim()));
   const listingVisualsRequiredMessage = "A profile image and banner image are required before a listing can be approved.";
   const stripAdminOwnerAccountFields = (updates) => {
     const { ownerPassword, ownerEmail, ownerAccountEmail, assignOwnerEmail, ...businessUpdates } = updates || {};
@@ -3372,9 +3678,9 @@ Open admin: ${publicSiteUrl()}/admin-login`
     try {
       const ownerId = readOwnerSession(req2);
       if (!ownerId) return res.status(401).json({ error: "Owner authentication is required." });
-      const business = await repository.getOwnedBusinessByOwnerId(ownerId);
-      if (!business || !business.emailVerified) return res.status(401).json({ error: "Owner authentication is required." });
-      req2.ownerBusiness = business;
+      const business2 = await repository.getOwnedBusinessByOwnerId(ownerId);
+      if (!business2 || !business2.emailVerified) return res.status(401).json({ error: "Owner authentication is required." });
+      req2.ownerBusiness = business2;
       return next();
     } catch {
       return res.status(401).json({ error: "Owner authentication is required." });
@@ -3407,26 +3713,26 @@ Open admin: ${publicSiteUrl()}/admin-login`
   const xmlEscape = (value) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
   const metaEscape = (value = "") => xmlEscape(String(value));
   const safeJson = (value) => JSON.stringify(value).replace(/</g, "\\u003c");
-  const businessSlug = (business) => business.slug || business.id || "";
+  const businessSlug = (business2) => business2.slug || business2.id || "";
   const findBusinessForSlug = async (slug) => {
     const decodedSlug = decodeURIComponent(slug || "").toLowerCase();
     const businesses = await readPublicDirectory();
-    return businesses.find((business) => {
-      const slugOrId = businessSlug(business).toLowerCase();
-      return slugOrId === decodedSlug || business.id.toLowerCase() === decodedSlug;
+    return businesses.find((business2) => {
+      const slugOrId = businessSlug(business2).toLowerCase();
+      return slugOrId === decodedSlug || business2.id.toLowerCase() === decodedSlug;
     }) || null;
   };
-  const firstBusinessImage = (business) => {
-    if (!business) return "";
-    return business.images?.[0] || business.logoUrl || "";
+  const firstBusinessImage = (business2) => {
+    if (!business2) return "";
+    return business2.images?.[0] || business2.logoUrl || "";
   };
   const isPublicImageUrl = (value = "") => /^https?:\/\//i.test(value);
   const isDataImageUrl = (value = "") => /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,/i.test(value);
-  const businessSocialImageUrl = (business) => {
-    const image = firstBusinessImage(business);
+  const businessSocialImageUrl = (business2) => {
+    const image = firstBusinessImage(business2);
     if (isPublicImageUrl(image)) return image;
-    if (image.startsWith("/api/listing-images/")) return `${siteUrl}/social-image/business/${encodeURIComponent(businessSlug(business))}`;
-    if (isDataImageUrl(image)) return `${siteUrl}/social-image/business/${encodeURIComponent(businessSlug(business))}`;
+    if (image.startsWith("/api/listing-images/")) return `${siteUrl}/social-image/business/${encodeURIComponent(businessSlug(business2))}`;
+    if (isDataImageUrl(image)) return `${siteUrl}/social-image/business/${encodeURIComponent(businessSlug(business2))}`;
     return DEFAULT_SOCIAL_IMAGE;
   };
   const buildDirectoryItemListSchema = (businesses) => ({
@@ -3437,15 +3743,15 @@ Open admin: ${publicSiteUrl()}/admin-login`
     description: `Browse ${businesses.length || "local"} Celina, Texas businesses by category, reviews, and location.`,
     numberOfItems: businesses.length,
     itemListOrder: "https://schema.org/ItemListOrderAscending",
-    itemListElement: businesses.slice(0, 25).map((business, index) => ({
+    itemListElement: businesses.slice(0, 25).map((business2, index) => ({
       "@type": "ListItem",
       position: index + 1,
-      name: business.name,
-      url: `${siteUrl}/business/${businessSlug(business)}`
+      name: business2.name,
+      url: `${siteUrl}/business/${businessSlug(business2)}`
     }))
   });
   const buildCategoryItemListSchema = (categoryName, url, businesses) => {
-    const categoryBusinesses = businesses.filter((business) => business.category === categoryName);
+    const categoryBusinesses = businesses.filter((business2) => business2.category === categoryName);
     return {
       "@context": "https://schema.org",
       "@type": "ItemList",
@@ -3454,11 +3760,11 @@ Open admin: ${publicSiteUrl()}/admin-login`
       description: `Browse ${categoryBusinesses.length || "local"} ${categoryName.toLowerCase()} businesses in Celina, Texas.`,
       numberOfItems: categoryBusinesses.length,
       itemListOrder: "https://schema.org/ItemListOrderAscending",
-      itemListElement: categoryBusinesses.slice(0, 25).map((business, index) => ({
+      itemListElement: categoryBusinesses.slice(0, 25).map((business2, index) => ({
         "@type": "ListItem",
         position: index + 1,
-        name: business.name,
-        url: `${siteUrl}/business/${businessSlug(business)}`
+        name: business2.name,
+        url: `${siteUrl}/business/${businessSlug(business2)}`
       }))
     };
   };
@@ -3615,16 +3921,16 @@ Open admin: ${publicSiteUrl()}/admin-login`
       { loc: `${siteUrl}/legacyhillspetition`, priority: "0.8", changefreq: "weekly" },
       { loc: `${siteUrl}/launch`, priority: "0.5", changefreq: "monthly" }
     ];
-    const categoryPages = CATEGORY_LANDING_PAGES.filter((category) => businesses.some((business) => business.category === category.name)).map((category) => ({
+    const categoryPages = CATEGORY_LANDING_PAGES.filter((category) => businesses.some((business2) => business2.category === category.name)).map((category) => ({
       loc: `${siteUrl}/directory/${category.slug}`,
       priority: "0.8",
       changefreq: "weekly"
     }));
-    const businessPages = businesses.filter((business) => business.slug || business.id).map((business) => ({
-      loc: `${siteUrl}/business/${business.slug || business.id}`,
-      priority: business.featured || business.tier === "premium" ? "0.9" : "0.7",
+    const businessPages = businesses.filter((business2) => business2.slug || business2.id).map((business2) => ({
+      loc: `${siteUrl}/business/${business2.slug || business2.id}`,
+      priority: business2.featured || business2.tier === "premium" ? "0.9" : "0.7",
       changefreq: "weekly",
-      lastmod: business.createdAt
+      lastmod: business2.createdAt
     }));
     const urls = [...staticPages, ...categoryPages, ...businessPages].map((page) => `  <url>
     <loc>${xmlEscape(page.loc)}</loc>
@@ -3716,7 +4022,7 @@ ${urls}
       return res.redirect(302, `${siteUrl}/directory`);
     }
     const businesses = await readPublicDirectory();
-    const categoryBusinesses = businesses.filter((business) => business.category === category.name);
+    const categoryBusinesses = businesses.filter((business2) => business2.category === category.name);
     const canonical = `${siteUrl}/directory/${category.slug}`;
     const schema = [
       {
@@ -3760,11 +4066,11 @@ ${urls}
     }));
   }));
   app.get(["/api/social-image/business/:slug", "/social-image/business/:slug"], publicReadHandler(async (req2, res) => {
-    const business = await findBusinessForSlug(req2.params.slug);
-    let image = firstBusinessImage(business);
-    if (business && image.startsWith("/api/listing-images/")) {
+    const business2 = await findBusinessForSlug(req2.params.slug);
+    let image = firstBusinessImage(business2);
+    if (business2 && image.startsWith("/api/listing-images/")) {
       const slot = image.split("/")[4];
-      image = await repository.getPublicListingImage(business.id, slot) || "";
+      image = await repository.getPublicListingImage(business2.id, slot) || "";
     }
     if (isPublicImageUrl(image)) {
       return res.redirect(302, image);
@@ -3782,28 +4088,28 @@ ${urls}
     res.type(`image/${imageType}`).send(bytes);
   }));
   const sendBusinessShareHtml = async (slugParam, res) => {
-    const business = await findBusinessForSlug(slugParam);
-    if (!business) {
+    const business2 = await findBusinessForSlug(slugParam);
+    if (!business2) {
       return res.redirect(302, siteUrl);
     }
-    const slug = businessSlug(business);
+    const slug = businessSlug(business2);
     const canonical = `${siteUrl}/business/${encodeURIComponent(slug)}`;
-    const title = `${business.name} | Celina Connection`;
-    const description = `${business.description || `Take a look at ${business.name} on Celina Connection.`}`.slice(0, 280);
-    const image = businessSocialImageUrl(business);
+    const title = `${business2.name} | Celina Connection`;
+    const description = `${business2.description || `Take a look at ${business2.name} on Celina Connection.`}`.slice(0, 280);
+    const image = businessSocialImageUrl(business2);
     const schema = {
       "@context": "https://schema.org",
       "@type": "LocalBusiness",
       "@id": `${canonical}#localbusiness`,
-      name: business.name,
-      description: business.description,
+      name: business2.name,
+      description: business2.description,
       url: canonical,
-      telephone: business.phone,
-      email: business.email,
+      telephone: business2.phone,
+      email: business2.email,
       image,
-      address: business.address ? {
+      address: business2.address ? {
         "@type": "PostalAddress",
-        streetAddress: business.address.replace(", Celina, TX 75009", "").replace(", TX 75009", ""),
+        streetAddress: business2.address.replace(", Celina, TX 75009", "").replace(", TX 75009", ""),
         addressLocality: "Celina",
         addressRegion: "TX",
         postalCode: "75009",
@@ -3823,7 +4129,7 @@ ${urls}
       canonical,
       image,
       ogType: "business.business",
-      h1: business.name,
+      h1: business2.name,
       intro: description,
       schema
     }));
@@ -4003,7 +4309,7 @@ ${urls}
     } catch {
       return res.status(503).json({ error: "Admin events are temporarily unavailable." });
     }
-  });   
+  });
   app.post("/api/admin/events", requireAdminToken, async (req2, res) => {
     try {
       const { title, description, category, eventDate, startTime, endTime, location, address, rsvpsText, checkinsText } = req2.body || {};
@@ -4028,8 +4334,7 @@ ${urls}
       return res.status(500).json({ error: "We could not save that event right now. Please try again." });
     }
   });
-  
-app.get("/api/bootstrap", async (_req, res) => {
+  app.get("/api/bootstrap", async (_req, res) => {
     try {
       const businesses = await readPublicDirectory();
       res.setHeader("Cache-Control", "public, max-age=0, s-maxage=300");
@@ -4086,9 +4391,9 @@ app.get("/api/bootstrap", async (_req, res) => {
     }
   });
   app.post("/api/networking-event/rsvps", async (req2, res) => {
-    const { name, business, email, guests, notes, company } = req2.body || {};
+    const { name, business: business2, email, guests, notes, company } = req2.body || {};
     if (company) return res.status(400).json({ error: "RSVP failed spam validation." });
-    if (!String(name || "").trim() || !String(business || "").trim()) {
+    if (!String(name || "").trim() || !String(business2 || "").trim()) {
       return res.status(400).json({ error: "Name and business are required." });
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ""))) {
@@ -4112,7 +4417,7 @@ app.get("/api/bootstrap", async (_req, res) => {
             locationId: ghlLocationId,
             name: String(name).trim(),
             email: String(email).trim(),
-            companyName: String(business).trim(),
+            companyName: String(business2).trim(),
             tags: process.env.GHL_NETWORKING_EVENT_TAGS || "celina-connection,networking-event-rsvp",
             source: "Celina Connection - Networking Event Nov 23"
           })
@@ -4127,12 +4432,12 @@ app.get("/api/bootstrap", async (_req, res) => {
     const adminEmail = adminNotificationEmail();
     if (adminEmail) {
       const message = {
-        subject: `Networking Event RSVP: ${String(name).trim()} \u2014 ${String(business).trim()}`,
-        html: `<p>A new RSVP was submitted for the Celina Connection Networking Event (Monday, November 23, 2026, 5:30\u20137:30 PM, Voodoo Brewing Company).</p><p><strong>Name:</strong> ${emailHtmlEscape(String(name).trim())}<br /><strong>Business:</strong> ${emailHtmlEscape(String(business).trim())}<br /><strong>Email:</strong> ${emailHtmlEscape(String(email).trim())}<br /><strong>Attending:</strong> ${guestCount}</p><p><strong>Notes:</strong><br />${emailHtmlEscape(String(notes || "None"))}</p>`,
+        subject: `Networking Event RSVP: ${String(name).trim()} \u2014 ${String(business2).trim()}`,
+        html: `<p>A new RSVP was submitted for the Celina Connection Networking Event (Monday, November 23, 2026, 5:30\u20137:30 PM, Voodoo Brewing Company).</p><p><strong>Name:</strong> ${emailHtmlEscape(String(name).trim())}<br /><strong>Business:</strong> ${emailHtmlEscape(String(business2).trim())}<br /><strong>Email:</strong> ${emailHtmlEscape(String(email).trim())}<br /><strong>Attending:</strong> ${guestCount}</p><p><strong>Notes:</strong><br />${emailHtmlEscape(String(notes || "None"))}</p>`,
         text: `A new RSVP was submitted for the Celina Connection Networking Event (Monday, November 23, 2026, 5:30\u20137:30 PM, Voodoo Brewing Company).
 
 Name: ${String(name).trim()}
-Business: ${String(business).trim()}
+Business: ${String(business2).trim()}
 Email: ${String(email).trim()}
 Attending: ${guestCount}
 
@@ -4147,10 +4452,125 @@ Notes: ${String(notes || "None")}`
     }
     return res.status(201).json({ ok: true });
   });
-  const createJoinCheckoutSession = async (fields) => { if (!process.env.STRIPE_WEBHOOK_SECRET) { throw new Error("Paid activation is temporarily unavailable."); } const stripe = getStripe(); const plans = { basic: { name: "Local Pioneer (Basic)", month: 600, year: 6000 }, pro: { name: "Celina Champion (Pro)", month: 1600, year: 16000 }, premium: { name: "Preston Elite (Premium)", month: 2900, year: 29000 } }; const plan = plans[fields.tier]; const configuredPrice = process.env[`STRIPE_PRICE_ID_${fields.tier.toUpperCase()}_${fields.interval === "year" ? "ANNUAL" : "MONTHLY"}`] || (fields.interval === "year" ? process.env[`STRIPE_PRICE_ID_${fields.tier.toUpperCase()}`] : void 0); const amount = plan[fields.interval]; const line_items = []; let useConfiguredPrice = false; if (configuredPrice) { try { const price = await stripe.prices.retrieve(configuredPrice); if (price.active && price.unit_amount === amount && price.currency === "usd" && price.recurring?.interval === fields.interval && price.recurring.interval_count === 1) { useConfiguredPrice = true; } else { console.warn("Configured Stripe price does not match the plan, using inline pricing:", configuredPrice); } } catch (error) { console.warn("Configured Stripe price could not be verified, using inline pricing:", configuredPrice, error instanceof Error ? error.message : String(error)); } } if (useConfiguredPrice) { line_items.push({ price: configuredPrice, quantity: 1 }); } else { line_items.push({ price_data: { currency: "usd", product_data: { name: `Celina Connection \u2014 ${plan.name}` }, unit_amount: amount, recurring: { interval: fields.interval } }, quantity: 1 }); } const appUrl = process.env.APP_URL || SITE_URL; const blackFridayCoupon = (fields.tier === "pro" || fields.tier === "premium") && fields.interval === "year" && blackFridayProAnnualActive() ? await resolveBlackFridayCoupon(stripe) : null; const session = await stripe.checkout.sessions.create({ line_items, mode: "subscription", ...(blackFridayCoupon ? { discounts: [{ coupon: blackFridayCoupon }] } : {}), customer_email: fields.email, success_url: `${appUrl}/join?join_payment=success`, cancel_url: `${appUrl}/join?join_payment=cancel`, metadata: { purchaseType: "join_listing", tier: fields.tier, interval: fields.interval, name: fields.name.slice(0, 200), business: fields.business.slice(0, 200), email: fields.email, phone: fields.phone.slice(0, 100), category: fields.category, website: fields.website.slice(0, 400), description: fields.description.slice(0, 400) } }); return session.url; }; app.post("/api/registrations", async (req2, res) => { const { name, business, email, phone, category, website, description, eventUpdates, listInDirectory, tier, interval, company } = req2.body || {}; if (company) return res.status(400).json({ error: "Registration failed spam validation." }); if (!String(name || "").trim() || !String(business || "").trim()) { return res.status(400).json({ error: "Name and business are required." }); } if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ""))) { return res.status(400).json({ error: "A valid email is required." }); } const validCategories = ["Activities & Community", "Arts & Entertainment", "Automotive", "Beauty & Personal Care", "Business Services", "Childcare & Education", "Dining", "Estate Planning", "Events & Venues", "Financial Services", "Fitness & Recreation", "Health & Wellness", "Home & Garden", "Home & Professional Services", "Home Services", "Legal Services", "Medical & Dental", "Mortgage & Lending", "Nonprofits & Churches", "Pet Services", "Professional Services", "Real Estate", "Retail", "Shopping & Retail", "Services", "Trades & Contractors"]; if (!validCategories.includes(String(category || ""))) { return res.status(400).json({ error: "Please choose a business category." }); } const wantsUpdates = eventUpdates !== false; const wantsListing = listInDirectory !== false; const normalizedWebsite = normalizeWebsiteUrl(website); const validTier = tier === "basic" || tier === "pro" || tier === "premium"; const paidPath = wantsListing && validTier && (interval === "month" || interval === "year"); if (wantsListing && !validTier) return res.status(400).json({ error: "Choose a membership plan." }); if (wantsListing && !paidPath) return res.status(400).json({ error: "Choose monthly or annual billing." }); try { const ghlApiKey = process.env.GHL_API_KEY || process.env.GOHIGHLEVEL_API_KEY || process.env.LEADCONNECTOR_API_KEY; const ghlLocationId = process.env.GHL_LOCATION_ID || process.env.GOHIGHLEVEL_LOCATION_ID || process.env.LEADCONNECTOR_LOCATION_ID; if (ghlApiKey && ghlLocationId) { const ghlBaseUrl = (process.env.GHL_API_BASE_URL || "https://services.leadconnectorhq.com").replace(/\/$/, ""); const upsertRes = await fetchWithEmailTimeout(`${ghlBaseUrl}/contacts/upsert`, { method: "POST", headers: { authorization: `Bearer ${ghlApiKey}`, version: process.env.GHL_API_VERSION || "2021-07-28", "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ locationId: ghlLocationId, name: String(name).trim(), email: String(email).trim(), phone: String(phone || "").trim() || void 0, companyName: String(business).trim(), website: normalizedWebsite || void 0, tags: (process.env.GHL_REGISTRATION_TAGS || "celina-connection,registration") + (paidPath ? ",checkout-started" : ""), source: "Celina Connection - Join / Registration" }) }); if (!upsertRes.ok) { console.error("Registration contact upsert failed:", upsertRes.status, await upsertRes.text().catch(() => "")); } } } catch (error) { console.error("Registration contact upsert failed:", error instanceof Error ? error.message : String(error)); } const adminEmail = adminNotificationEmail(); if (adminEmail) { const message = { subject: `New Celina Connection Registration: ${String(name).trim()} \u2014 ${String(business).trim()}`, html: `<p>A new registration was submitted for Celina Connection (join the community + directory listing).</p><p><strong>Name:</strong> ${emailHtmlEscape(String(name).trim())}<br /><strong>Business:</strong> ${emailHtmlEscape(String(business).trim())}<br /><strong>Email:</strong> ${emailHtmlEscape(String(email).trim())}<br /><strong>Phone:</strong> ${emailHtmlEscape(String(phone || "").trim() || "None")}<br /><strong>Category:</strong> ${emailHtmlEscape(String(category))}<br /><strong>Website:</strong> ${emailHtmlEscape(normalizedWebsite || "None")}<br /><strong>Description:</strong><br />${emailHtmlEscape(String(description || "").trim() || "None")}</p><p><strong>Event updates:</strong> ${wantsUpdates ? "Yes" : "No"}<br /><strong>List in directory:</strong> ${wantsListing ? "Yes" : "No"}</p>`, text: `A new registration was submitted for Celina Connection (join the community + directory listing).
+  const COUPON_CARD_CATEGORIES = [
+    "Roofing",
+    "Italian Dining",
+    "Mexican Dining",
+    "Coffee & Tea",
+    "HVAC",
+    "Plumbing",
+    "Electric & Solar",
+    "Lawn & Landscape",
+    "Cleaning",
+    "Pest Control",
+    "Auto Services",
+    "Salon & Beauty",
+    "Fitness",
+    "Dental",
+    "Insurance",
+    "Real Estate",
+    "Pet Services",
+    "Hardware & Retail",
+    "Chiropractic",
+    "Mortgage & Lending"
+  ];
+  const COUPON_CARD_PRICES = {
+    standard: { first10: 2e4, next10: 22500 },
+    featured: { first10: 28e3, next10: 31500 },
+    hero: { first10: 4e4, next10: 45e3 }
+  };
+  const COUPON_CARD_BUNDLE_CENTS = 63800;
+  const couponCardPriceFor = (tier, bundle, paidCount) => {
+    if (bundle) return COUPON_CARD_BUNDLE_CENTS;
+    const bracket = paidCount < 10 ? "first10" : "next10";
+    return COUPON_CARD_PRICES[tier][bracket];
+  };
+  const couponCardCurrentPrices = (paidCount) => {
+    const bracket = paidCount < 10 ? "first10" : "next10";
+    return {
+      standard: COUPON_CARD_PRICES.standard[bracket],
+      featured: COUPON_CARD_PRICES.featured[bracket],
+      hero: COUPON_CARD_PRICES.hero[bracket],
+      bundle: COUPON_CARD_BUNDLE_CENTS
+    };
+  };
+  const couponCardValidAmounts = (tier, bundle) => {
+    if (bundle) return [COUPON_CARD_BUNDLE_CENTS];
+    return [COUPON_CARD_PRICES[tier].first10, COUPON_CARD_PRICES[tier].next10];
+  };
+  const couponCardTierLabel = (tier) => tier === "featured" ? "Featured" : tier === "hero" ? "Premium Hero" : "Standard";
+  const createJoinCheckoutSession = async (fields) => {
+    if (!process.env.STRIPE_WEBHOOK_SECRET) {
+      throw new Error("Paid activation is temporarily unavailable.");
+    }
+    const stripe = getStripe();
+    const plans = { basic: { name: "Local Pioneer (Basic)", month: 600, year: 6e3 }, pro: { name: "Celina Champion (Pro)", month: 1600, year: 16e3 }, premium: { name: "Preston Elite (Premium)", month: 2900, year: 29e3 } };
+    const plan = plans[fields.tier];
+    const configuredPrice = process.env[`STRIPE_PRICE_ID_${fields.tier.toUpperCase()}_${fields.interval === "year" ? "ANNUAL" : "MONTHLY"}`] || (fields.interval === "year" ? process.env[`STRIPE_PRICE_ID_${fields.tier.toUpperCase()}`] : void 0);
+    const amount = plan[fields.interval];
+    const line_items = [];
+    let useConfiguredPrice = false;
+    if (configuredPrice) {
+      try {
+        const price = await stripe.prices.retrieve(configuredPrice);
+        if (price.active && price.unit_amount === amount && price.currency === "usd" && price.recurring?.interval === fields.interval && price.recurring.interval_count === 1) {
+          useConfiguredPrice = true;
+        } else {
+          console.warn("Configured Stripe price does not match the plan, using inline pricing:", configuredPrice);
+        }
+      } catch (error) {
+        console.warn("Configured Stripe price could not be verified, using inline pricing:", configuredPrice, error instanceof Error ? error.message : String(error));
+      }
+    }
+    if (useConfiguredPrice) {
+      line_items.push({ price: configuredPrice, quantity: 1 });
+    } else {
+      line_items.push({ price_data: { currency: "usd", product_data: { name: `Celina Connection \u2014 ${plan.name}` }, unit_amount: amount, recurring: { interval: fields.interval } }, quantity: 1 });
+    }
+    const appUrl = process.env.APP_URL || SITE_URL;
+    const blackFridayCoupon = (fields.tier === "pro" || fields.tier === "premium") && fields.interval === "year" && blackFridayProAnnualActive() ? await resolveBlackFridayCoupon(stripe) : null;
+    const session = await stripe.checkout.sessions.create({ line_items, mode: "subscription", ...blackFridayCoupon ? { discounts: [{ coupon: blackFridayCoupon }] } : {}, customer_email: fields.email, success_url: `${appUrl}/join?join_payment=success`, cancel_url: `${appUrl}/join?join_payment=cancel`, metadata: { purchaseType: "join_listing", tier: fields.tier, interval: fields.interval, name: fields.name.slice(0, 200), business: fields.business.slice(0, 200), email: fields.email, phone: fields.phone.slice(0, 100), category: fields.category, website: fields.website.slice(0, 400), description: fields.description.slice(0, 400) } });
+    return session.url;
+  };
+  app.post("/api/registrations", async (req2, res) => {
+    const { name, business: business2, email, phone, category, website, description, eventUpdates, listInDirectory, tier, interval, company } = req2.body || {};
+    if (company) return res.status(400).json({ error: "Registration failed spam validation." });
+    if (!String(name || "").trim() || !String(business2 || "").trim()) {
+      return res.status(400).json({ error: "Name and business are required." });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ""))) {
+      return res.status(400).json({ error: "A valid email is required." });
+    }
+    const validCategories = ["Activities & Community", "Arts & Entertainment", "Automotive", "Beauty & Personal Care", "Business Services", "Childcare & Education", "Dining", "Estate Planning", "Events & Venues", "Financial Services", "Fitness & Recreation", "Health & Wellness", "Home & Garden", "Home & Professional Services", "Home Services", "Legal Services", "Medical & Dental", "Mortgage & Lending", "Nonprofits & Churches", "Pet Services", "Professional Services", "Real Estate", "Retail", "Shopping & Retail", "Services", "Trades & Contractors"];
+    if (!validCategories.includes(String(category || ""))) {
+      return res.status(400).json({ error: "Please choose a business category." });
+    }
+    const wantsUpdates = eventUpdates !== false;
+    const wantsListing = listInDirectory !== false;
+    const normalizedWebsite = normalizeWebsiteUrl(website);
+    const validTier = tier === "basic" || tier === "pro" || tier === "premium";
+    const paidPath = wantsListing && validTier && (interval === "month" || interval === "year");
+    if (wantsListing && !validTier) return res.status(400).json({ error: "Choose a membership plan." });
+    if (wantsListing && !paidPath) return res.status(400).json({ error: "Choose monthly or annual billing." });
+    try {
+      const ghlApiKey = process.env.GHL_API_KEY || process.env.GOHIGHLEVEL_API_KEY || process.env.LEADCONNECTOR_API_KEY;
+      const ghlLocationId = process.env.GHL_LOCATION_ID || process.env.GOHIGHLEVEL_LOCATION_ID || process.env.LEADCONNECTOR_LOCATION_ID;
+      if (ghlApiKey && ghlLocationId) {
+        const ghlBaseUrl = (process.env.GHL_API_BASE_URL || "https://services.leadconnectorhq.com").replace(/\/$/, "");
+        const upsertRes = await fetchWithEmailTimeout(`${ghlBaseUrl}/contacts/upsert`, { method: "POST", headers: { authorization: `Bearer ${ghlApiKey}`, version: process.env.GHL_API_VERSION || "2021-07-28", "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ locationId: ghlLocationId, name: String(name).trim(), email: String(email).trim(), phone: String(phone || "").trim() || void 0, companyName: String(business2).trim(), website: normalizedWebsite || void 0, tags: (process.env.GHL_REGISTRATION_TAGS || "celina-connection,registration") + (paidPath ? ",checkout-started" : ""), source: "Celina Connection - Join / Registration" }) });
+        if (!upsertRes.ok) {
+          console.error("Registration contact upsert failed:", upsertRes.status, await upsertRes.text().catch(() => ""));
+        }
+      }
+    } catch (error) {
+      console.error("Registration contact upsert failed:", error instanceof Error ? error.message : String(error));
+    }
+    const adminEmail = adminNotificationEmail();
+    if (adminEmail) {
+      const message = { subject: `New Celina Connection Registration: ${String(name).trim()} \u2014 ${String(business2).trim()}`, html: `<p>A new registration was submitted for Celina Connection (join the community + directory listing).</p><p><strong>Name:</strong> ${emailHtmlEscape(String(name).trim())}<br /><strong>Business:</strong> ${emailHtmlEscape(String(business2).trim())}<br /><strong>Email:</strong> ${emailHtmlEscape(String(email).trim())}<br /><strong>Phone:</strong> ${emailHtmlEscape(String(phone || "").trim() || "None")}<br /><strong>Category:</strong> ${emailHtmlEscape(String(category))}<br /><strong>Website:</strong> ${emailHtmlEscape(normalizedWebsite || "None")}<br /><strong>Description:</strong><br />${emailHtmlEscape(String(description || "").trim() || "None")}</p><p><strong>Event updates:</strong> ${wantsUpdates ? "Yes" : "No"}<br /><strong>List in directory:</strong> ${wantsListing ? "Yes" : "No"}</p>`, text: `A new registration was submitted for Celina Connection (join the community + directory listing).
 
 Name: ${String(name).trim()}
-Business: ${String(business).trim()}
+Business: ${String(business2).trim()}
 Email: ${String(email).trim()}
 Phone: ${String(phone || "").trim() || "None"}
 Category: ${String(category)}
@@ -4158,9 +4578,27 @@ Website: ${normalizedWebsite || "None"}
 Description: ${String(description || "").trim() || "None"}
 
 Event updates: ${wantsUpdates ? "Yes" : "No"}
-List in directory: ${wantsListing ? "Yes" : "No"}` }; try { await sendOwnerEmailMessage(adminEmail, "Celina Connection Admin", message, "registration", `${publicSiteUrl()}/join`, parseGhlAdminNotificationTags()); } catch (error) { console.error("Registration notification failed:", error instanceof Error ? error.message : String(error)); return res.status(503).json({ error: "We could not save your registration right now. Please try again shortly." }); } } if (paidPath) { try { const checkoutUrl = await createJoinCheckoutSession({ name: String(name).trim(), business: String(business).trim(), email: String(email).trim(), phone: String(phone || "").trim(), category: String(category), website: normalizedWebsite, description: String(description || "").trim(), tier, interval }); return res.status(201).json({ ok: true, checkoutUrl }); } catch (error) { console.error("Join checkout failed:", error instanceof Error ? error.message : String(error)); return res.status(201).json({ ok: true, checkoutUnavailable: true }); } } return res.status(201).json({ ok: true }); });
-  app.post("/api/businesses/:id/contact", async (req, res) => {
-    const { name, email, phone, message, company } = req.body || {};
+List in directory: ${wantsListing ? "Yes" : "No"}` };
+      try {
+        await sendOwnerEmailMessage(adminEmail, "Celina Connection Admin", message, "registration", `${publicSiteUrl()}/join`, parseGhlAdminNotificationTags());
+      } catch (error) {
+        console.error("Registration notification failed:", error instanceof Error ? error.message : String(error));
+        return res.status(503).json({ error: "We could not save your registration right now. Please try again shortly." });
+      }
+    }
+    if (paidPath) {
+      try {
+        const checkoutUrl = await createJoinCheckoutSession({ name: String(name).trim(), business: String(business2).trim(), email: String(email).trim(), phone: String(phone || "").trim(), category: String(category), website: normalizedWebsite, description: String(description || "").trim(), tier, interval });
+        return res.status(201).json({ ok: true, checkoutUrl });
+      } catch (error) {
+        console.error("Join checkout failed:", error instanceof Error ? error.message : String(error));
+        return res.status(201).json({ ok: true, checkoutUnavailable: true });
+      }
+    }
+    return res.status(201).json({ ok: true });
+  });
+  app.post("/api/businesses/:id/contact", async (req2, res) => {
+    const { name, email, phone, message, company } = req2.body || {};
     if (company) return res.status(400).json({ error: "Message failed spam validation." });
     if (!String(name || "").trim() || !String(message || "").trim()) {
       return res.status(400).json({ error: "Your name and a message are required." });
@@ -4168,27 +4606,36 @@ List in directory: ${wantsListing ? "Yes" : "No"}` }; try { await sendOwnerEmail
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ""))) {
       return res.status(400).json({ error: "A valid email is required." });
     }
-    if (String(message).trim().length > 2000) {
+    if (String(message).trim().length > 2e3) {
       return res.status(400).json({ error: "Please keep your message under 2,000 characters." });
     }
-    const business = await repository.getBusiness(req.params.id);
-    if (!business) return res.status(404).json({ error: "Business not found." });
-    if (business.tier !== "premium") {
+    const business2 = await repository.getBusiness(req2.params.id);
+    if (!business2) return res.status(404).json({ error: "Business not found." });
+    if (business2.tier !== "premium") {
       return res.status(403).json({ error: "This business does not accept messages through Celina Connection." });
     }
-    const businessEmail = String(business.email || "").trim();
+    const businessEmail = String(business2.email || "").trim();
     if (!businessEmail) return res.status(404).json({ error: "Business not found." });
     const senderName = String(name).trim();
     const senderEmail = String(email).trim();
     const senderPhone = String(phone || "").trim();
-    const listingUrl = `${publicSiteUrl()}/business/${business.slug}`;
+    const listingUrl = `${publicSiteUrl()}/business/${business2.slug}`;
     const contactMessage = {
-      subject: `New message for ${business.name} \u2014 from ${senderName}`,
+      subject: `New message for ${business2.name} \u2014 from ${senderName}`,
       html: `<p>You have a new message from your Celina Connection listing.</p><p><strong>From:</strong> ${emailHtmlEscape(senderName)} (${emailHtmlEscape(senderEmail)})<br /><strong>Phone:</strong> ${emailHtmlEscape(senderPhone || "Not provided")}<br /><strong>Listing:</strong> <a href="${emailHtmlEscape(listingUrl)}">${emailHtmlEscape(listingUrl)}</a></p><p><strong>Message:</strong><br />${emailHtmlEscape(String(message).trim()).replace(/\n/g, "<br />")}</p><p>Reply directly to ${emailHtmlEscape(senderEmail)} to respond.</p>`,
-      text: `You have a new message from your Celina Connection listing.\n\nFrom: ${senderName} (${senderEmail})\nPhone: ${senderPhone || "Not provided"}\nListing: ${listingUrl}\n\nMessage:\n${String(message).trim()}\n\nReply directly to ${senderEmail} to respond.`,
+      text: `You have a new message from your Celina Connection listing.
+
+From: ${senderName} (${senderEmail})
+Phone: ${senderPhone || "Not provided"}
+Listing: ${listingUrl}
+
+Message:
+${String(message).trim()}
+
+Reply directly to ${senderEmail} to respond.`
     };
     try {
-      await sendOwnerEmailMessage(businessEmail, String(business.name || "Celina business"), contactMessage, "business-contact", listingUrl, parseGhlTags());
+      await sendOwnerEmailMessage(businessEmail, String(business2.name || "Celina business"), contactMessage, "business-contact", listingUrl, parseGhlTags());
     } catch (error) {
       console.error("Business contact message failed:", error instanceof Error ? error.message : String(error));
       return res.status(503).json({ error: "We could not send your message right now. Please try again shortly." });
@@ -4396,7 +4843,7 @@ Page text excerpt: ${signals.pageText}`,
       }
       const verification = createEmailVerification();
       const verificationUrl = verificationUrlFor(verification.token);
-      const business = await repository.createOwnedBusiness({
+      const business2 = await repository.createOwnedBusiness({
         name,
         category,
         description,
@@ -4409,18 +4856,18 @@ Page text excerpt: ${signals.pageText}`,
         images: Array.isArray(req2.body.images) ? req2.body.images.slice(0, 1) : []
       }, hashPassword(password), { tokenHash: verification.tokenHash, expiresAt: verification.expiresAt });
       try {
-        await sendOwnerVerificationEmail(String(email), business, verificationUrl);
+        await sendOwnerVerificationEmail(String(email), business2, verificationUrl);
       } catch (emailError) {
-        await repository.deleteBusiness(business.id);
+        await repository.deleteBusiness(business2.id);
         console.error("Owner verification email delivery failed.");
         return res.status(503).json({ error: "We couldn't send the verification email right now. Your listing was not saved, so please try again in a moment." });
       }
       try {
-        await sendAdminNewOwnerNotification(business);
+        await sendAdminNewOwnerNotification(business2);
       } catch (notificationError) {
         console.error("New owner admin notification failed:", notificationError instanceof Error ? notificationError.message : String(notificationError));
       }
-      return res.status(201).json(ownerVerificationResponse(business, verificationUrl));
+      return res.status(201).json(ownerVerificationResponse(business2, verificationUrl));
     } catch (error) {
       console.error("Owner registration error.");
       return res.status(500).json({ error: "We could not finish your registration right now. Please try again." });
@@ -4431,11 +4878,11 @@ Page text excerpt: ${signals.pageText}`,
       const token = typeof req2.query.token === "string" ? req2.query.token : "";
       if (!token) return res.status(400).json({ error: "This verification link is incomplete. Please request a new link." });
       const tokenHash = crypto2.createHash("sha256").update(token).digest("hex");
-      const business = await repository.verifyOwnerEmailByTokenHash(tokenHash);
-      if (!business) return res.status(400).json({ error: "This verification link is no longer working. Please request a new link." });
-      const session = makeOwnerSession(business.ownerId);
+      const business2 = await repository.verifyOwnerEmailByTokenHash(tokenHash);
+      if (!business2) return res.status(400).json({ error: "This verification link is no longer working. Please request a new link." });
+      const session = makeOwnerSession(business2.ownerId);
       res.setHeader("set-cookie", ownerCookie(session));
-      const { ownerPasswordHash: _ownerPasswordHash, ...safeBusiness } = business;
+      const { ownerPasswordHash: _ownerPasswordHash, ...safeBusiness } = business2;
       return res.json({ business: safeBusiness, currentUser: makeCurrentUser(safeBusiness), verified: true });
     } catch (error) {
       console.error("Owner email verification error.");
@@ -4455,10 +4902,10 @@ Page text excerpt: ${signals.pageText}`,
       }
       const verification = createEmailVerification();
       const verificationUrl = verificationUrlFor(verification.token);
-      const business = await repository.refreshOwnerEmailVerification(email, { tokenHash: verification.tokenHash, expiresAt: verification.expiresAt });
-      if (business) {
+      const business2 = await repository.refreshOwnerEmailVerification(email, { tokenHash: verification.tokenHash, expiresAt: verification.expiresAt });
+      if (business2) {
         try {
-          await sendOwnerVerificationEmail(String(email), business, verificationUrl);
+          await sendOwnerVerificationEmail(String(email), business2, verificationUrl);
         } catch (emailError) {
           console.error("Owner verification resend failed.");
           return res.status(503).json({ error: "We couldn't send the verification email right now. Please try again in a moment." });
@@ -4466,7 +4913,7 @@ Page text excerpt: ${signals.pageText}`,
       }
       return res.json({
         message: "If that email has an unverified owner account, a new verification link has been sent.",
-        ...process.env.CELINA_EXPOSE_VERIFICATION_LINK === "true" && business ? { verificationUrl } : {}
+        ...process.env.CELINA_EXPOSE_VERIFICATION_LINK === "true" && business2 ? { verificationUrl } : {}
       });
     } catch (error) {
       console.error("Owner resend verification error.");
@@ -4487,10 +4934,10 @@ Page text excerpt: ${signals.pageText}`,
         const reset = createPasswordReset();
         const resetUrl = passwordResetUrlFor(reset.token);
         exposedResetUrl = resetUrl;
-        const business = await repository.createOwnerPasswordReset(email, { tokenHash: reset.tokenHash, expiresAt: reset.expiresAt });
-        if (business) {
+        const business2 = await repository.createOwnerPasswordReset(email, { tokenHash: reset.tokenHash, expiresAt: reset.expiresAt });
+        if (business2) {
           try {
-            await sendOwnerPasswordResetEmail(String(email), business.name, resetUrl);
+            await sendOwnerPasswordResetEmail(String(email), business2.name, resetUrl);
           } catch {
             console.error("Owner password reset email delivery failed.");
           }
@@ -4515,11 +4962,11 @@ Page text excerpt: ${signals.pageText}`,
         return res.status(400).json({ error: "Password must be at least 10 characters." });
       }
       const tokenHash = crypto2.createHash("sha256").update(String(token)).digest("hex");
-      const business = await repository.resetOwnerPasswordByTokenHash(tokenHash, hashPassword(String(password)));
-      if (!business) return res.status(400).json({ error: "This reset link is no longer working. Please request a new link." });
-      const session = makeOwnerSession(business.ownerId);
+      const business2 = await repository.resetOwnerPasswordByTokenHash(tokenHash, hashPassword(String(password)));
+      if (!business2) return res.status(400).json({ error: "This reset link is no longer working. Please request a new link." });
+      const session = makeOwnerSession(business2.ownerId);
       res.setHeader("set-cookie", ownerCookie(session));
-      const { ownerPasswordHash: _ownerPasswordHash, ...safeBusiness } = business;
+      const { ownerPasswordHash: _ownerPasswordHash, ...safeBusiness } = business2;
       return res.json({ business: safeBusiness, currentUser: makeCurrentUser(safeBusiness), reset: true });
     } catch {
       console.error("Owner reset password error.");
@@ -4530,16 +4977,16 @@ Page text excerpt: ${signals.pageText}`,
     try {
       const { email, password } = req2.body || {};
       if (!email || !password) return res.status(400).json({ error: "Please enter your email and password." });
-      const business = await repository.getOwnedBusinessByEmail(email);
-      if (!business || !verifyPassword(password, business.ownerPasswordHash)) {
+      const business2 = await repository.getOwnedBusinessByEmail(email);
+      if (!business2 || !verifyPassword(password, business2.ownerPasswordHash)) {
         return res.status(401).json({ error: "That email and password did not match." });
       }
-      if (!business.emailVerified) {
+      if (!business2.emailVerified) {
         return res.status(403).json({ error: "Please verify your email before signing in. We can resend the link." });
       }
-      const session = makeOwnerSession(business.ownerId);
+      const session = makeOwnerSession(business2.ownerId);
       res.setHeader("set-cookie", ownerCookie(session));
-      const { ownerPasswordHash: _ownerPasswordHash, ...safeBusiness } = business;
+      const { ownerPasswordHash: _ownerPasswordHash, ...safeBusiness } = business2;
       return res.json({ business: safeBusiness, currentUser: makeCurrentUser(safeBusiness) });
     } catch (error) {
       console.error("Owner login error:", error);
@@ -4551,8 +4998,8 @@ Page text excerpt: ${signals.pageText}`,
     return res.json({ authenticated: false });
   });
   app.get("/api/owner/session", requireOwnerSession, (req2, res) => {
-    const { ownerPasswordHash: _ownerPasswordHash, ...business } = req2.ownerBusiness;
-    return res.json({ authenticated: true, business, currentUser: makeCurrentUser(business) });
+    const { ownerPasswordHash: _ownerPasswordHash, ...business2 } = req2.ownerBusiness;
+    return res.json({ authenticated: true, business: business2, currentUser: makeCurrentUser(business2) });
   });
   app.patch("/api/owner/businesses/:id", requireOwnerSession, async (req2, res) => {
     try {
@@ -4564,9 +5011,9 @@ Page text excerpt: ${signals.pageText}`,
       if (!ownerBusiness.isUnclaimed && !hasRequiredListingVisuals({ ...ownerBusiness, ...updates })) {
         return res.status(400).json({ error: listingVisualsRequiredMessage });
       }
-      const business = await repository.updateBusiness(req2.params.id, updates);
-      if (!business) return res.status(404).json({ error: "We could not find that business listing." });
-      return res.json(business);
+      const business2 = await repository.updateBusiness(req2.params.id, updates);
+      if (!business2) return res.status(404).json({ error: "We could not find that business listing." });
+      return res.json(business2);
     } catch (error) {
       return res.status(400).json({ error: error instanceof Error ? error.message : "Unable to save listing changes." });
     }
@@ -4576,9 +5023,9 @@ Page text excerpt: ${signals.pageText}`,
     if (ownerBusiness.id !== req2.params.id) return res.status(403).json({ error: "Owners can only update their own notification settings." });
     const notificationsEnabled = req2.body?.notificationsEnabled !== false;
     const eventNotificationsEnabled = req2.body?.eventNotificationsEnabled !== false;
-    const business = await repository.updateBusiness(req2.params.id, { notificationsEnabled, eventNotificationsEnabled });
-    if (!business) return res.status(404).json({ error: "We could not find that business listing." });
-    return res.json(business);
+    const business2 = await repository.updateBusiness(req2.params.id, { notificationsEnabled, eventNotificationsEnabled });
+    if (!business2) return res.status(404).json({ error: "We could not find that business listing." });
+    return res.json(business2);
   });
   app.post("/api/businesses", requireAdminToken, async (req2, res) => {
     try {
@@ -4592,8 +5039,8 @@ Page text excerpt: ${signals.pageText}`,
       if (req2.body?.isUnclaimed === false && !hasRequiredListingVisuals(req2.body || {})) {
         return res.status(400).json({ error: listingVisualsRequiredMessage });
       }
-      const business = await repository.createBusiness(req2.body);
-      return res.status(201).json(business);
+      const business2 = await repository.createBusiness(req2.body);
+      return res.status(201).json(business2);
     } catch (error) {
       console.error("Create business error.");
       return res.status(500).json({ error: "We could not create that listing right now. Please try again." });
@@ -4608,8 +5055,8 @@ Page text excerpt: ${signals.pageText}`,
     if (!claim) {
       return res.status(404).json({ error: "We could not find that business listing." });
     }
-    const business = await repository.getBusiness(businessId);
-    sendAdminClaimRequestNotification(claim, business).catch((notificationError) => {
+    const business2 = await repository.getBusiness(businessId);
+    sendAdminClaimRequestNotification(claim, business2).catch((notificationError) => {
       console.error("Claim request admin notification failed:", notificationError instanceof Error ? notificationError.message : String(notificationError));
     });
     return res.status(201).json(claim);
@@ -4622,27 +5069,27 @@ Page text excerpt: ${signals.pageText}`,
     const deadline = new Date(Date.now() + deadlineHours * 60 * 60 * 1e3);
     const includeUnclaimed = req2.body?.includeUnclaimed === true;
     const businesses = await repository.listBusinesses();
-    const candidates = businesses.filter((business) => {
-      if (hasRequiredListingVisuals(business)) return false;
-      if (!includeUnclaimed && (business.isUnclaimed || !business.ownerId)) return false;
+    const candidates = businesses.filter((business2) => {
+      if (hasRequiredListingVisuals(business2)) return false;
+      if (!includeUnclaimed && (business2.isUnclaimed || !business2.ownerId)) return false;
       return true;
     });
     const sent = [];
     const skipped = [];
     const failed = [];
-    for (const business of candidates) {
-      const email = String(business.email || "").trim();
+    for (const business2 of candidates) {
+      const email = String(business2.email || "").trim();
       if (!isDeliverableOwnerEmail(email)) {
-        skipped.push({ id: business.id, name: business.name, email, reason: "No deliverable owner email on file." });
+        skipped.push({ id: business2.id, name: business2.name, email, reason: "No deliverable owner email on file." });
         continue;
       }
       try {
-        await sendMissingListingVisualsNotification(business, deadline);
-        sent.push({ id: business.id, name: business.name, email });
+        await sendMissingListingVisualsNotification(business2, deadline);
+        sent.push({ id: business2.id, name: business2.name, email });
       } catch (error) {
         failed.push({
-          id: business.id,
-          name: business.name,
+          id: business2.id,
+          name: business2.name,
           email,
           error: error instanceof Error ? error.message : "Unable to send this notification."
         });
@@ -4705,22 +5152,22 @@ Page text excerpt: ${signals.pageText}`,
       if (liveListingRequested && !hasRequiredListingVisuals(proposedBusiness)) {
         return res.status(400).json({ error: listingVisualsRequiredMessage });
       }
-      const business = await repository.updateBusiness(req2.params.id, businessUpdates);
-      if (!business) {
+      const business2 = await repository.updateBusiness(req2.params.id, businessUpdates);
+      if (!business2) {
         return res.status(404).json({ error: "We could not find that business listing." });
       }
       const shouldManageOwner = body.ownerPassword || body.ownerEmail !== void 0 || body.ownerAccountEmail !== void 0 || body.assignOwnerEmail !== void 0 || body.ownerId !== void 0 || body.isUnclaimed !== void 0;
-      if (!shouldManageOwner) return res.json(business);
+      if (!shouldManageOwner) return res.json(business2);
       if (body.isUnclaimed === true || body.ownerId === "") {
         const unassigned = await repository.updateBusiness(req2.params.id, { ownerId: "", isUnclaimed: true });
         return res.json(unassigned);
       }
-      const ownerEmail = resolveOwnerEmail(body, business.email);
+      const ownerEmail = resolveOwnerEmail(body, business2.email);
       if (!ownerEmail) {
         return res.status(400).json({ error: "Owner email is required to assign this listing." });
       }
       const ownerAccount = await repository.updateOwnerAccount(req2.params.id, {
-        ownerId: String(body.ownerId || business.ownerId || `owner-${business.id}`),
+        ownerId: String(body.ownerId || business2.ownerId || `owner-${business2.id}`),
         email: ownerEmail,
         passwordHash: body.ownerPassword ? hashPassword(String(body.ownerPassword)) : void 0,
         emailVerified: true
@@ -4744,11 +5191,11 @@ Page text excerpt: ${signals.pageText}`,
     if (!email) {
       return res.status(400).json({ error: "Please enter an email address." });
     }
-    const business = await repository.getBusiness(req2.params.id);
-    if (!business) {
+    const business2 = await repository.getBusiness(req2.params.id);
+    if (!business2) {
       return res.status(404).json({ error: "We could not find that business listing." });
     }
-    if (business.tier === "pending" && !hasRequiredListingVisuals(business)) {
+    if (business2.tier === "pending" && !hasRequiredListingVisuals(business2)) {
       return res.status(400).json({ error: listingVisualsRequiredMessage });
     }
     const claimed = await repository.claimBusiness(req2.params.id, email);
@@ -4770,24 +5217,24 @@ Page text excerpt: ${signals.pageText}`,
   });
   app.post("/api/businesses/:id/likes", async (req2, res) => {
     const liked = req2.body?.liked !== false;
-    const business = await repository.voteBusiness(req2.params.id, liked ? 1 : -1);
-    if (!business) {
+    const business2 = await repository.voteBusiness(req2.params.id, liked ? 1 : -1);
+    if (!business2) {
       return res.status(404).json({ error: "We could not find that business listing." });
     }
     if (liked) {
-      sendOwnerEngagementNotification(business, "like").catch((error) => console.error("Owner like notification failed:", error instanceof Error ? error.message : String(error)));
+      sendOwnerEngagementNotification(business2, "like").catch((error) => console.error("Owner like notification failed:", error instanceof Error ? error.message : String(error)));
     }
-    return res.json({ business, votesCount: business.votesCount || 0, liked });
+    return res.json({ business: business2, votesCount: business2.votesCount || 0, liked });
   });
   app.post("/api/businesses/:id/growth/:action", async (req2, res) => {
     const action = req2.params.action === "referral-visit" ? "referralVisit" : req2.params.action === "share-click" ? "shareClick" : "";
     if (!action) return res.status(400).json({ error: "Unknown growth action." });
-    const business = await repository.trackBusinessGrowthAction(req2.params.id, action);
-    if (!business) return res.status(404).json({ error: "We could not find that business listing." });
+    const business2 = await repository.trackBusinessGrowthAction(req2.params.id, action);
+    if (!business2) return res.status(404).json({ error: "We could not find that business listing." });
     if (action === "shareClick") {
-      sendOwnerEngagementNotification(business, "share").catch((error) => console.error("Owner share notification failed:", error instanceof Error ? error.message : String(error)));
+      sendOwnerEngagementNotification(business2, "share").catch((error) => console.error("Owner share notification failed:", error instanceof Error ? error.message : String(error)));
     }
-    return res.json({ business, growthCredits: business.growthCredits });
+    return res.json({ business: business2, growthCredits: business2.growthCredits });
   });
   app.post("/api/bugs", async (req2, res) => {
     const { title, description, category, severity, email } = req2.body || {};
@@ -4959,6 +5406,98 @@ Context & Rules:
       return res.status(500).json({ error: "Celina AI could not answer right now. Please try again soon." });
     }
   });
+  app.get("/api/coupon-card/claims", async (_req, res) => {
+    try {
+      const claims = await repository.listCouponCardClaims();
+      const claimedCategories = new Set(claims.map((claim) => claim.category));
+      const paidCount = claims.length;
+      res.json({
+        categories: COUPON_CARD_CATEGORIES.map((category) => ({ category, claimed: claimedCategories.has(category) })),
+        featuredClaimed: claims.some((claim) => claim.tier === "featured"),
+        heroClaimed: claims.some((claim) => claim.tier === "hero"),
+        paidCount,
+        soldOut: paidCount >= 20,
+        prices: couponCardCurrentPrices(paidCount),
+        priceBracket: paidCount < 10 ? "first10" : "next10"
+      });
+    } catch (error) {
+      console.error("Coupon card claims lookup failed:", error instanceof Error ? error.message : String(error));
+      res.status(503).json({ error: "Coupon card availability is temporarily unavailable. Please refresh to try again." });
+    }
+  });
+  app.post("/api/coupon-card/checkout", async (req2, res) => {
+    const { business: business2, contactName, email, phone, offer, tier, category, bundle, company } = req2.body || {};
+    if (company) return res.status(400).json({ error: "Coupon card checkout failed spam validation." });
+    if (!String(business2 || "").trim() || !String(contactName || "").trim() || !String(offer || "").trim()) {
+      return res.status(400).json({ error: "Business name, your name, and your coupon offer are required." });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ""))) {
+      return res.status(400).json({ error: "A valid email is required." });
+    }
+    const validTier = tier === "standard" || tier === "featured" || tier === "hero";
+    if (!validTier) return res.status(400).json({ error: "Choose a coupon tier." });
+    if (!COUPON_CARD_CATEGORIES.includes(String(category || ""))) {
+      return res.status(400).json({ error: "Choose a coupon category." });
+    }
+    const wantsBundle = bundle === true;
+    if (wantsBundle && tier !== "standard") {
+      return res.status(400).json({ error: "The 3-drop bundle is Standard only." });
+    }
+    try {
+      const claims = await repository.listCouponCardClaims();
+      if (claims.length >= 20) {
+        return res.status(400).json({ error: "All 20 coupon slots for this drop are claimed." });
+      }
+      if (claims.some((claim) => claim.category === category)) {
+        return res.status(400).json({ error: "That category is already claimed for this drop. Please choose another category." });
+      }
+      if (tier === "featured" && claims.some((claim) => claim.tier === "featured")) {
+        return res.status(400).json({ error: "The Featured slot is already claimed for this drop." });
+      }
+      if (tier === "hero" && claims.some((claim) => claim.tier === "hero")) {
+        return res.status(400).json({ error: "The Premium Hero slot is already claimed for this drop." });
+      }
+      if (!process.env.STRIPE_WEBHOOK_SECRET) {
+        return res.status(503).json({ error: "Paid checkout is temporarily unavailable. Please contact Celina Connection and we will help you lock your slot." });
+      }
+      const stripe = getStripe();
+      const amount = couponCardPriceFor(tier, wantsBundle, claims.length);
+      const appUrl = process.env.APP_URL || SITE_URL;
+      const session = await stripe.checkout.sessions.create({
+        payment_method_types: ["card"],
+        line_items: [{
+          price_data: {
+            currency: "usd",
+            product_data: {
+              name: `Celina Connection \u2014 Coupon Card (${couponCardTierLabel(tier)}${wantsBundle ? ", 3-drop bundle" : ""})`,
+              description: `Coupon slot for ${category} \u2014 oversized 9x12 postcard to 5,000 Celina 75009 homes, first batch January 1, 2027.`
+            },
+            unit_amount: amount
+          },
+          quantity: 1
+        }],
+        mode: "payment",
+        customer_email: String(email).trim(),
+        success_url: `${appUrl}/coupon-card?coupon_payment=success`,
+        cancel_url: `${appUrl}/coupon-card?coupon_payment=cancel`,
+        metadata: {
+          purchaseType: "coupon_card",
+          tier,
+          category: String(category),
+          business: String(business2).trim().slice(0, 200),
+          contactName: String(contactName).trim().slice(0, 200),
+          email: String(email).trim(),
+          phone: String(phone || "").trim().slice(0, 100),
+          offer: String(offer).trim().slice(0, 200),
+          bundle: wantsBundle ? "yes" : "no"
+        }
+      });
+      return res.json({ url: session.url });
+    } catch (error) {
+      console.error("Coupon card checkout failed:", error instanceof Error ? error.message : String(error));
+      return res.status(500).json({ error: "We could not open coupon checkout right now. Please try again in a moment." });
+    }
+  });
   app.post("/api/create-checkout-session", requireOwnerSession, async (req2, res) => {
     try {
       const { tier, interval = "year", addonQuantity = 0 } = req2.body || {};
@@ -4998,11 +5537,11 @@ Context & Rules:
       }
       if (addonQuantity) line_items.push({ price_data: { currency: "usd", product_data: { name: "Additional business listing" }, unit_amount: interval === "year" ? 3600 : 400, recurring: { interval } }, quantity: addonQuantity });
       const appUrl = process.env.APP_URL || SITE_URL;
-      const blackFridayCoupon = (tier === 'pro' || tier === 'premium') && interval === 'year' && addonQuantity === 0 && blackFridayProAnnualActive() ? await resolveBlackFridayCoupon(stripe) : null;
+      const blackFridayCoupon = (tier === "pro" || tier === "premium") && interval === "year" && addonQuantity === 0 && blackFridayProAnnualActive() ? await resolveBlackFridayCoupon(stripe) : null;
       const session = await stripe.checkout.sessions.create({
         line_items,
         mode: "subscription",
-        ...(blackFridayCoupon ? { discounts: [{ coupon: blackFridayCoupon }] } : {}),
+        ...blackFridayCoupon ? { discounts: [{ coupon: blackFridayCoupon }] } : {},
         success_url: `${appUrl}/dashboard?payment_status=success`,
         cancel_url: `${appUrl}/dashboard?payment_status=cancel`,
         metadata: { tier, userId: owner.ownerId, businessId: owner.id, addonQuantity: String(addonQuantity), interval }
@@ -5020,9 +5559,9 @@ Context & Rules:
         return res.status(401).json({ error: "Please sign in before promoting an event." });
       }
       if (eventId && businessId) {
-        const business = await repository.getBusiness(String(businessId));
-        const event = business?.events?.find((item) => String(item.id) === String(eventId));
-        if (!business || !event) {
+        const business2 = await repository.getBusiness(String(businessId));
+        const event = business2?.events?.find((item) => String(item.id) === String(eventId));
+        if (!business2 || !event) {
           return res.status(404).json({ error: "We could not find that saved event. Please save the event details before purchasing promotion." });
         }
         if (eventHasExpired(event)) {

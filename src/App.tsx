@@ -10,6 +10,7 @@ import DashboardView from './components/DashboardView';
 import EventsView from './components/EventsView';
 import NetworkingEventView from './components/NetworkingEventView';
 import JoinView from './components/JoinView';
+import CouponCardView from './components/CouponCardView';
 import LegacyHillsPetitionView from './components/LegacyHillsPetitionView';
 import LegacyHillsPetitionSignaturesView from './components/LegacyHillsPetitionSignaturesView';
 import PolicyView from './components/PolicyView';
@@ -319,6 +320,13 @@ function buildPageSeoConfig(activeTab: string, selectedBusiness: Business | null
         title: 'Join Celina Connection | Celina, TX Business Directory & Community',
         description: 'Join the Celina Connection community for event updates and get your Celina business listed in the local directory — one form. Event updates are free; directory listings start at $6/month or $60/year.',
         canonical: `${SITE_URL}/join`,
+        ogImage: DEFAULT_OG_IMAGE,
+      };
+    case 'coupon-card':
+      return {
+        title: 'Celina Coupon Card — Lock Your Slot | Celina Connection',
+        description: 'One oversized 9x12 coupon postcard mailed to 5,000 Celina 75009 homes. Twenty slots, one business per category — first paid claim locks your category. First batch ships January 1, 2027.',
+        canonical: `${SITE_URL}/coupon-card`,
         ogImage: DEFAULT_OG_IMAGE,
       };
     case 'launch':
@@ -1078,6 +1086,10 @@ export default function App() {
       {activeTab === 'join' && (
       <JoinView />
   )}
+
+        {activeTab === 'coupon-card' && (
+          <CouponCardView />
+        )}
       
 
         {activeTab === 'legacyhillspetition-signatures' && (

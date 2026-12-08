@@ -99,6 +99,35 @@ export interface CreateClaimRequestInput {
   notes?: string;
 }
 
+export interface CouponCardClaim {
+  id: string;
+  tier: 'standard' | 'featured' | 'hero';
+  category: string;
+  business: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  offer: string;
+  bundle: boolean;
+  amountCents: number;
+  stripeSessionId: string;
+  paidAt: string;
+  createdAt: string;
+}
+
+export interface CreateCouponCardClaimInput {
+  tier: 'standard' | 'featured' | 'hero';
+  category: string;
+  business: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  offer: string;
+  bundle: boolean;
+  amountCents: number;
+  stripeSessionId: string;
+}
+
 export interface CelinaDataStore {
   listBusinesses(): Business[] | Promise<Business[]>;
   listPublicBusinesses(): Business[] | Promise<Business[]>;
@@ -133,6 +162,8 @@ export interface CelinaDataStore {
   createClaimRequest(input: CreateClaimRequestInput): ClaimRequest | null | Promise<ClaimRequest | null>;
   listClaimRequests(): ClaimRequest[] | Promise<ClaimRequest[]>;
   updateClaimRequest(id: string, updates: Partial<ClaimRequest>): ClaimRequest | null | Promise<ClaimRequest | null>;
+  listCouponCardClaims(): CouponCardClaim[] | Promise<CouponCardClaim[]>;
+  createCouponCardClaim(input: CreateCouponCardClaimInput): CouponCardClaim | Promise<CouponCardClaim>;
   reset(): { businesses: Business[]; reportedBugs: ReportedBug[] } | Promise<{ businesses: Business[]; reportedBugs: ReportedBug[] }>;
 }
 
@@ -308,6 +339,42 @@ function toClaimParams(claim: ClaimRequest) {
   };
 }
 
+function rowToCouponCardClaim(row: any): CouponCardClaim {
+  return {
+    id: row.id,
+    tier: row.tier,
+    category: row.category,
+    business: row.business,
+    contactName: row.contact_name,
+    email: row.email,
+    phone: row.phone || '',
+    offer: row.offer,
+    bundle: Number(row.bundle) === 1,
+    amountCents: Number(row.amount_cents),
+    stripeSessionId: row.stripe_session_id || '',
+    paidAt: row.paid_at,
+    createdAt: row.created_at,
+  };
+}
+
+function toCouponCardClaimParams(claim: CouponCardClaim) {
+  return {
+    id: claim.id,
+    tier: claim.tier,
+    category: claim.category,
+    business: claim.business,
+    contact_name: claim.contactName,
+    email: claim.email,
+    phone: claim.phone || '',
+    offer: claim.offer,
+    bundle: claim.bundle ? 1 : 0,
+    amount_cents: claim.amountCents,
+    stripe_session_id: claim.stripeSessionId || '',
+    paid_at: claim.paidAt,
+    created_at: claim.createdAt,
+  };
+}
+
 function makeBusiness(input: CreateBusinessInput): Business {
   const id = input.id || `${slugify(input.name)}-${Math.random().toString(36).slice(2, 5)}`;
   return {
@@ -392,6 +459,7 @@ export class CelinaRepository implements CelinaDataStore {
   private bugsMap: Map<string, ReportedBug> = new Map();
   private adminEventsMap: Map<string, AdminEvent> = new Map();
   private claimsMap: Map<string, ClaimRequest> = new Map();
+  private couponCardClaimsMap: Map<string, CouponCardClaim> = new Map();
   private petitionsMap: Map<string, LegacyHillsPetitionSignature> = new Map();
 
   constructor(dbPath?: string) {
@@ -506,6 +574,22 @@ export class CelinaRepository implements CelinaDataStore {
           status TEXT NOT NULL,
           created_at TEXT NOT NULL,
           reviewed_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS coupon_card_claims (
+          id TEXT PRIMARY KEY,
+          tier TEXT NOT NULL,
+          category TEXT NOT NULL UNIQUE,
+          business TEXT NOT NULL,
+          contact_name TEXT NOT NULL,
+          email TEXT NOT NULL,
+          phone TEXT NOT NULL,
+          offer TEXT NOT NULL,
+          bundle INTEGER NOT NULL DEFAULT 0,
+          amount_cents INTEGER NOT NULL,
+          stripe_session_id TEXT NOT NULL,
+          paid_at TEXT NOT NULL,
+          created_at TEXT NOT NULL
         );
 
         CREATE TABLE IF NOT EXISTS legacy_hills_petition_signatures (
@@ -1095,6 +1179,59 @@ export class CelinaRepository implements CelinaDataStore {
     return this.db.prepare('SELECT * FROM claim_requests ORDER BY created_at DESC').all().map(rowToClaimRequest);
   }
 
+  listCouponCardClaims() {
+    if (!this.db) {
+      return Array.from(this.couponCardClaimsMap.values());
+    }
+    return this.db.prepare('SELECT * FROM coupon_card_claims ORDER BY created_at ASC').all().map(rowToCouponCardClaim);
+  }
+
+  createCouponCardClaim(input: CreateCouponCardClaimInput) {
+    // First paid claim wins: one claim per category, and a single Featured / Hero slot.
+    const existing = this.listCouponCardClaims().find((claim) =>
+      claim.category === input.category ||
+      (input.tier === 'featured' && claim.tier === 'featured') ||
+      (input.tier === 'hero' && claim.tier === 'hero')
+    );
+    if (existing) return existing;
+    const now = new Date().toISOString();
+    const claim: CouponCardClaim = {
+      id: randomId('coupon-claim'),
+      tier: input.tier,
+      category: input.category,
+      business: input.business,
+      contactName: input.contactName,
+      email: input.email,
+      phone: input.phone || '',
+      offer: input.offer,
+      bundle: !!input.bundle,
+      amountCents: input.amountCents,
+      stripeSessionId: input.stripeSessionId || '',
+      paidAt: now,
+      createdAt: now,
+    };
+    if (!this.db) {
+      this.couponCardClaimsMap.set(claim.id, claim);
+      return claim;
+    }
+    try {
+      this.db.prepare(`
+        INSERT INTO coupon_card_claims (id, tier, category, business, contact_name, email, phone, offer, bundle, amount_cents, stripe_session_id, paid_at, created_at)
+        VALUES (@id, @tier, @category, @business, @contact_name, @email, @phone, @offer, @bundle, @amount_cents, @stripe_session_id, @paid_at, @created_at)
+      `).run(toCouponCardClaimParams(claim));
+    } catch {
+      // A concurrent paid claim for the same category/tier landed first — keep the first one.
+      const winner = this.listCouponCardClaims().find((item) =>
+        item.category === input.category ||
+        (input.tier === 'featured' && item.tier === 'featured') ||
+        (input.tier === 'hero' && item.tier === 'hero')
+      );
+      if (winner) return winner;
+      throw new Error('Coupon card claim could not be recorded.');
+    }
+    return claim;
+  }
+
   updateClaimRequest(id: string, updates: Partial<ClaimRequest>) {
     const current = this.db.prepare('SELECT * FROM claim_requests WHERE id = ?').get(id);
     if (!current) return null;
@@ -1242,6 +1379,23 @@ export class PostgresRepository implements CelinaDataStore {
         status TEXT NOT NULL,
         created_at TEXT NOT NULL,
         reviewed_at TEXT
+      )
+    `;
+    await this.sql`
+      CREATE TABLE IF NOT EXISTS coupon_card_claims (
+        id TEXT PRIMARY KEY,
+        tier TEXT NOT NULL,
+        category TEXT NOT NULL UNIQUE,
+        business TEXT NOT NULL,
+        contact_name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        offer TEXT NOT NULL,
+        bundle BOOLEAN NOT NULL DEFAULT FALSE,
+        amount_cents INTEGER NOT NULL,
+        stripe_session_id TEXT NOT NULL,
+        paid_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
       )
     `;
     await this.sql`
@@ -1755,6 +1909,56 @@ export class PostgresRepository implements CelinaDataStore {
     await this.ensureInitialized();
     const rows = await this.sql`SELECT * FROM claim_requests ORDER BY created_at DESC` as any[];
     return rows.map(rowToClaimRequest);
+  }
+
+  async listCouponCardClaims() {
+    await this.ensureInitialized();
+    const rows = await this.sql`SELECT * FROM coupon_card_claims ORDER BY created_at ASC` as any[];
+    return rows.map(rowToCouponCardClaim);
+  }
+
+  async createCouponCardClaim(input: CreateCouponCardClaimInput) {
+    await this.ensureInitialized();
+    // First paid claim wins: one claim per category, and a single Featured / Hero slot.
+    const existing = (await this.listCouponCardClaims()).find((claim) =>
+      claim.category === input.category ||
+      (input.tier === 'featured' && claim.tier === 'featured') ||
+      (input.tier === 'hero' && claim.tier === 'hero')
+    );
+    if (existing) return existing;
+    const now = new Date().toISOString();
+    const claim: CouponCardClaim = {
+      id: randomId('coupon-claim'),
+      tier: input.tier,
+      category: input.category,
+      business: input.business,
+      contactName: input.contactName,
+      email: input.email,
+      phone: input.phone || '',
+      offer: input.offer,
+      bundle: !!input.bundle,
+      amountCents: input.amountCents,
+      stripeSessionId: input.stripeSessionId || '',
+      paidAt: now,
+      createdAt: now,
+    };
+    const values = toCouponCardClaimParams(claim);
+    try {
+      await this.sql`
+        INSERT INTO coupon_card_claims (id, tier, category, business, contact_name, email, phone, offer, bundle, amount_cents, stripe_session_id, paid_at, created_at)
+        VALUES (${values.id}, ${values.tier}, ${values.category}, ${values.business}, ${values.contact_name}, ${values.email}, ${values.phone}, ${values.offer}, ${claim.bundle}, ${values.amount_cents}, ${values.stripe_session_id}, ${values.paid_at}, ${values.created_at})
+      `;
+    } catch {
+      // A concurrent paid claim for the same category/tier landed first — keep the first one.
+      const winner = (await this.listCouponCardClaims()).find((item) =>
+        item.category === input.category ||
+        (input.tier === 'featured' && item.tier === 'featured') ||
+        (input.tier === 'hero' && item.tier === 'hero')
+      );
+      if (winner) return winner;
+      throw new Error('Coupon card claim could not be recorded.');
+    }
+    return claim;
   }
 
   async updateClaimRequest(id: string, updates: Partial<ClaimRequest>) {

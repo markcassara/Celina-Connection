@@ -270,4 +270,21 @@ export const api = {
       body: JSON.stringify(payload),
     });
   },
+  couponCardClaims() {
+    return request<{
+      categories: { category: string; claimed: boolean }[];
+      featuredClaimed: boolean;
+      heroClaimed: boolean;
+      paidCount: number;
+      soldOut: boolean;
+      prices: { standard: number; featured: number; hero: number; bundle: number };
+      priceBracket: 'first10' | 'next10';
+    }>('/api/coupon-card/claims');
+  },
+  createCouponCardCheckout(payload: { business: string; contactName: string; email: string; phone: string; offer: string; tier: 'standard' | 'featured' | 'hero'; category: string; bundle: boolean; company?: string }) {
+    return request<{ url: string }>('/api/coupon-card/checkout', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
 };

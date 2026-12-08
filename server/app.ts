@@ -318,7 +318,66 @@ export function createApp(options: { dbPath?: string; repository?: CelinaDataSto
     return updated.filter(Boolean);
   };
 
-  const fulfillJoinListingPayment = async (session: Stripe.Checkout.Session, metadata: Record<string, string>) => { const interval = metadata.interval === "month" ? "month" : "year"; const tier = ["basic", "pro", "premium"].includes(metadata.tier || "") ? String(metadata.tier) : ""; if (!tier) { throw new Error("Join listing payment is missing a plan."); } const joinPlanAmounts: Record<string, { month: number; year: number }> = { basic: { month: 600, year: 6000 }, pro: { month: 1600, year: 16000 }, premium: { month: 2900, year: 29000 } }; const expectedAmount = joinPlanAmounts[tier][interval]; const blackFridayAmount = tier === "pro" && interval === "year" ? 6400 : tier === "premium" && interval === "year" ? 11600 : null; if (Number(session.amount_total) !== expectedAmount && Number(session.amount_total) !== blackFridayAmount) { throw new Error("Join listing payment amount mismatch."); } const email = String(metadata.email || session.customer_details?.email || "").trim().toLowerCase(); const businessName = String(metadata.business || "").trim(); if (!email || !businessName) { throw new Error("Join listing payment is missing buyer details."); } const businesses = await repository.listBusinesses(); const existing = businesses.find((business) => String(business.email || "").toLowerCase() === email && business.name.toLowerCase() === businessName.toLowerCase() && business.tier === tier); if (existing) return existing; const slugBase = businessName.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `business-${Date.now()}`; let slug = slugBase; let suffix = 2; while (businesses.some((business) => business.slug === slug)) { slug = `${slugBase}-${suffix}`; suffix += 1; } const business = await repository.createBusiness({ name: businessName, category: metadata.category || "Services", description: String(metadata.description || "").trim() || `${businessName} is a local business serving Celina and nearby North Texas neighbors.`, phone: metadata.phone || "", email, website: normalizeWebsiteUrl(metadata.website), tier, slug, isUnclaimed: true, emailVerified: true, emailVerifiedAt: new Date().toISOString(), logoUrl: "", images: [], }); try { await sendOwnerEmailMessage(email, businessName, joinListingPaymentEmail(business, String(metadata.name || businessName), tier, interval), "join-listing-paid", `${publicSiteUrl()}/business/${business.slug}`, parseGhlJoinPaymentTags()); } catch (error) { console.error("Join listing payment email failed:", error instanceof Error ? error.message : String(error)); } try { const adminEmail = adminNotificationEmail(); if (adminEmail) { await sendOwnerEmailMessage(adminEmail, "Celina Connection Admin", joinPaymentAdminEmail(business, String(metadata.name || businessName), tier, interval, Number(session.amount_total)), "join-listing-paid-admin", `${publicSiteUrl()}/business/${business.slug}`, parseGhlAdminNotificationTags()); } } catch (error) { console.error("Join listing paid admin notification failed:", error instanceof Error ? error.message : String(error)); } return business; }; app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), async (req, res) => {
+  const fulfillJoinListingPayment = async (session: Stripe.Checkout.Session, metadata: Record<string, string>) => { const interval = metadata.interval === "month" ? "month" : "year"; const tier = ["basic", "pro", "premium"].includes(metadata.tier || "") ? String(metadata.tier) : ""; if (!tier) { throw new Error("Join listing payment is missing a plan."); } const joinPlanAmounts: Record<string, { month: number; year: number }> = { basic: { month: 600, year: 6000 }, pro: { month: 1600, year: 16000 }, premium: { month: 2900, year: 29000 } }; const expectedAmount = joinPlanAmounts[tier][interval]; const blackFridayAmount = tier === "pro" && interval === "year" ? 6400 : tier === "premium" && interval === "year" ? 11600 : null; if (Number(session.amount_total) !== expectedAmount && Number(session.amount_total) !== blackFridayAmount) { throw new Error("Join listing payment amount mismatch."); } const email = String(metadata.email || session.customer_details?.email || "").trim().toLowerCase(); const businessName = String(metadata.business || "").trim(); if (!email || !businessName) { throw new Error("Join listing payment is missing buyer details."); } const businesses = await repository.listBusinesses(); const existing = businesses.find((business) => String(business.email || "").toLowerCase() === email && business.name.toLowerCase() === businessName.toLowerCase() && business.tier === tier); if (existing) return existing; const slugBase = businessName.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `business-${Date.now()}`; let slug = slugBase; let suffix = 2; while (businesses.some((business) => business.slug === slug)) { slug = `${slugBase}-${suffix}`; suffix += 1; } const business = await repository.createBusiness({ name: businessName, category: metadata.category || "Services", description: String(metadata.description || "").trim() || `${businessName} is a local business serving Celina and nearby North Texas neighbors.`, phone: metadata.phone || "", email, website: normalizeWebsiteUrl(metadata.website), tier, slug, isUnclaimed: true, emailVerified: true, emailVerifiedAt: new Date().toISOString(), logoUrl: "", images: [], }); try { await sendOwnerEmailMessage(email, businessName, joinListingPaymentEmail(business, String(metadata.name || businessName), tier, interval), "join-listing-paid", `${publicSiteUrl()}/business/${business.slug}`, parseGhlJoinPaymentTags()); } catch (error) { console.error("Join listing payment email failed:", error instanceof Error ? error.message : String(error)); } try { const adminEmail = adminNotificationEmail(); if (adminEmail) { await sendOwnerEmailMessage(adminEmail, "Celina Connection Admin", joinPaymentAdminEmail(business, String(metadata.name || businessName), tier, interval, Number(session.amount_total)), "join-listing-paid-admin", `${publicSiteUrl()}/business/${business.slug}`, parseGhlAdminNotificationTags()); } } catch (error) { console.error("Join listing paid admin notification failed:", error instanceof Error ? error.message : String(error)); } return business; };   const fulfillCouponCardPayment = async (session: Stripe.Checkout.Session, metadata: Record<string, string>) => {
+    const tier = ['standard', 'featured', 'hero'].includes(metadata.tier || '') ? (metadata.tier as CouponCardTier) : null;
+    const category = String(metadata.category || '');
+    if (!tier || !COUPON_CARD_CATEGORIES.includes(category)) {
+      throw new Error('Coupon card payment is missing a valid tier or category.');
+    }
+    const bundle = metadata.bundle === 'yes';
+    if (bundle && tier !== 'standard') {
+      throw new Error('Coupon card bundle is Standard only.');
+    }
+    const validAmounts = couponCardValidAmounts(tier, bundle);
+    if (!validAmounts.includes(Number(session.amount_total))) {
+      throw new Error('Coupon card payment amount mismatch.');
+    }
+    const email = String(metadata.email || session.customer_details?.email || '').trim().toLowerCase();
+    const businessName = String(metadata.business || '').trim();
+    const offer = String(metadata.offer || '').trim();
+    if (!email || !businessName || !offer) {
+      throw new Error('Coupon card payment is missing buyer details.');
+    }
+    // Stripe may redeliver the same event: a claim already recorded for this
+    // session is the same payment, not a second slot.
+    const priorClaims = await repository.listCouponCardClaims();
+    const alreadyRecorded = priorClaims.find((item) => item.stripeSessionId === session.id);
+    if (alreadyRecorded) return alreadyRecorded;
+    const claim = await repository.createCouponCardClaim({
+      tier,
+      category,
+      business: businessName,
+      contactName: String(metadata.contactName || businessName).slice(0, 200),
+      email,
+      phone: String(metadata.phone || '').slice(0, 100),
+      offer: offer.slice(0, 200),
+      bundle,
+      amountCents: Number(session.amount_total),
+      stripeSessionId: session.id,
+    });
+    // The recorded claim is the first paid claim for its category/tier. If a
+    // second payment for the same slot arrived, the slot is not overwritten —
+    // the duplicate payment needs a refund via the Stripe dashboard.
+    if (claim.stripeSessionId !== session.id) {
+      console.warn('Coupon card payment for an already-claimed slot:', category, tier, session.id);
+      return claim;
+    }
+    try {
+      await sendOwnerEmailMessage(email, businessName, couponCardPaymentEmail({ business: businessName, category, tier, offer, bundle }, Number(session.amount_total)), 'coupon-card-paid', `${publicSiteUrl()}/coupon-card`, parseGhlCouponCardTags());
+    } catch (error) {
+      console.error('Coupon card payment email failed:', error instanceof Error ? error.message : String(error));
+    }
+    try {
+      const adminEmail = adminNotificationEmail();
+      if (adminEmail) {
+        await sendOwnerEmailMessage(adminEmail, 'Celina Connection Admin', couponCardPaymentAdminEmail({ business: businessName, contactName: String(metadata.contactName || businessName), email, phone: String(metadata.phone || ''), category, tier, offer, bundle }, Number(session.amount_total)), 'coupon-card-paid-admin', `${publicSiteUrl()}/coupon-card`, parseGhlAdminNotificationTags());
+      }
+    } catch (error) {
+      console.error('Coupon card paid admin notification failed:', error instanceof Error ? error.message : String(error));
+    }
+    return claim;
+  };
+app.post("/api/stripe/webhook", express.raw({ type: "application/json" }), async (req, res) => {
     const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
     if (!webhookSecret) {
       return res.status(503).json({ error: "Stripe webhook handling is not configured." });
@@ -349,6 +408,7 @@ export function createApp(options: { dbPath?: string; repository?: CelinaDataSto
             addonQuantity: Number(metadata.addonQuantity || 0),});}
         } else if (session.mode === "payment" && session.payment_status === "paid") {
           const metadata = session.metadata || {};
+          if (metadata.purchaseType === "coupon_card") { await fulfillCouponCardPayment(session, metadata as Record<string, string>); }
           if (metadata.purchaseType === "event_promotion" && metadata.businessId && metadata.eventId) {
             if (business) {
               const now = new Date().toISOString();
@@ -520,7 +580,23 @@ To manage your listing (add photos, edit details): open your listing page and cl
 
 Important: add your logo and banner images as soon as you can claim the listing. Claimed listings without photos are hidden from the directory until the photos are added.
 
-If anything looks off, reply to this email and the Celina Connection team will help.`, }; }; const joinPaymentAdminEmail = (business: any, contactName: string, tier: string, interval: string, amountCents: number): TransactionalEmailMessage => { const listingUrl = `${publicSiteUrl()}/business/${business.slug}`; const planLabel = joinPlanLabel(tier, interval); return { subject: `Paid listing: ${business.name} — ${planLabel}`, html: `<p>A new directory listing was just paid for on Celina Connection.</p><p><strong>Business:</strong> ${emailHtmlEscape(business.name)}<br /><strong>Contact:</strong> ${emailHtmlEscape(contactName)} (${emailHtmlEscape(business.email)})<br /><strong>Plan:</strong> ${planLabel} ($${(amountCents / 100).toFixed(2)})<br /><strong>Listing:</strong> <a href="${emailHtmlEscape(listingUrl)}">${emailHtmlEscape(listingUrl)}</a></p><p>The listing is live in the directory as an unclaimed listing. If the buyer claims it, approve the claim in the admin dashboard and set their owner password — and remind them to add a logo and banner, or the listing will be hidden once claimed.</p>`, text: `A new directory listing was just paid for on Celina Connection.
+If anything looks off, reply to this email and the Celina Connection team will help.`, }; };   const couponCardPaymentEmail = (claim: { business: string; category: string; tier: string; offer: string; bundle: boolean }, amountCents: number): TransactionalEmailMessage => {
+    const tierLabel = couponCardTierLabel(claim.tier as CouponCardTier);
+    return {
+      subject: `Your Celina Coupon Card slot is locked — ${claim.business}`,
+      html: `<p>Hi ${emailHtmlEscape(claim.business)},</p><p>Thank you — your payment of $${(amountCents / 100).toFixed(2)} is confirmed and your <strong>${emailHtmlEscape(tierLabel)}</strong> coupon slot is locked for <strong>${emailHtmlEscape(claim.category)}</strong> on the Celina Coupon Card.</p><p><strong>Your coupon offer (as printed):</strong> ${emailHtmlEscape(claim.offer)}</p>${claim.bundle ? '<p>This locks your category for three drops, paid up front.</p>' : ''}<p>The first batch ships January 1, 2027. If anything looks off, reply to this email and the Celina Connection team will help.</p>`,
+      text: `Thank you — your payment of $${(amountCents / 100).toFixed(2)} is confirmed and your ${tierLabel} coupon slot is locked for ${claim.category} on the Celina Coupon Card.\n\nYour coupon offer (as printed): ${claim.offer}\n${claim.bundle ? 'This locks your category for three drops, paid up front.\n' : ''}The first batch ships January 1, 2027. If anything looks off, reply to this email and the Celina Connection team will help.`,
+    };
+  };
+  const couponCardPaymentAdminEmail = (claim: { business: string; contactName: string; email: string; phone: string; category: string; tier: string; offer: string; bundle: boolean }, amountCents: number): TransactionalEmailMessage => {
+    const tierLabel = couponCardTierLabel(claim.tier as CouponCardTier);
+    return {
+      subject: `Coupon Card paid: ${claim.business} — ${tierLabel} / ${claim.category}`,
+      html: `<p>A Celina Coupon Card slot was just paid for on Celina Connection.</p><p><strong>Business:</strong> ${emailHtmlEscape(claim.business)}<br /><strong>Contact:</strong> ${emailHtmlEscape(claim.contactName)} (${emailHtmlEscape(claim.email)}${claim.phone ? `, ${emailHtmlEscape(claim.phone)}` : ''})<br /><strong>Tier:</strong> ${emailHtmlEscape(tierLabel)}${claim.bundle ? ' (3-drop bundle)' : ''}<br /><strong>Category:</strong> ${emailHtmlEscape(claim.category)}<br /><strong>Amount:</strong> $${(amountCents / 100).toFixed(2)}<br /><strong>Offer:</strong> ${emailHtmlEscape(claim.offer)}</p><p>Review the claim in the coupon card records and confirm the artwork slot for the January 1, 2027 drop.</p>`,
+      text: `A Celina Coupon Card slot was just paid for on Celina Connection.\n\nBusiness: ${claim.business}\nContact: ${claim.contactName} (${claim.email}${claim.phone ? `, ${claim.phone}` : ''})\nTier: ${tierLabel}${claim.bundle ? ' (3-drop bundle)' : ''}\nCategory: ${claim.category}\nAmount: $${(amountCents / 100).toFixed(2)}\nOffer: ${claim.offer}\n\nReview the claim in the coupon card records and confirm the artwork slot for the January 1, 2027 drop.`,
+    };
+  };
+const joinPaymentAdminEmail = (business: any, contactName: string, tier: string, interval: string, amountCents: number): TransactionalEmailMessage => { const listingUrl = `${publicSiteUrl()}/business/${business.slug}`; const planLabel = joinPlanLabel(tier, interval); return { subject: `Paid listing: ${business.name} — ${planLabel}`, html: `<p>A new directory listing was just paid for on Celina Connection.</p><p><strong>Business:</strong> ${emailHtmlEscape(business.name)}<br /><strong>Contact:</strong> ${emailHtmlEscape(contactName)} (${emailHtmlEscape(business.email)})<br /><strong>Plan:</strong> ${planLabel} ($${(amountCents / 100).toFixed(2)})<br /><strong>Listing:</strong> <a href="${emailHtmlEscape(listingUrl)}">${emailHtmlEscape(listingUrl)}</a></p><p>The listing is live in the directory as an unclaimed listing. If the buyer claims it, approve the claim in the admin dashboard and set their owner password — and remind them to add a logo and banner, or the listing will be hidden once claimed.</p>`, text: `A new directory listing was just paid for on Celina Connection.
 
 Business: ${business.name}
 Contact: ${contactName} (${business.email})
@@ -547,7 +623,7 @@ The listing is live in the directory as an unclaimed listing. If the buyer claim
     .split(",")
     .map((tag) => tag.trim())
     .filter(Boolean);
-  const parseGhlJoinPaymentTags = () => (process.env.GHL_JOIN_PAYMENT_TAGS || "celina-connection,registration,paid-listing").split(",").map((tag) => tag.trim()).filter(Boolean); const parseGhlPasswordResetTags = () => (process.env.GHL_PASSWORD_RESET_TAGS || "celina-connection,password-reset")
+  const parseGhlJoinPaymentTags = () => (process.env.GHL_JOIN_PAYMENT_TAGS || "celina-connection,registration,paid-listing").split(",").map((tag) => tag.trim()).filter(Boolean); const parseGhlCouponCardTags = () => (process.env.GHL_COUPON_CARD_PAYMENT_TAGS || "celina-connection,coupon-card,paid").split(",").map((tag) => tag.trim()).filter(Boolean); const parseGhlPasswordResetTags = () => (process.env.GHL_PASSWORD_RESET_TAGS || "celina-connection,password-reset")
     .split(",")
     .map((tag) => tag.trim())
     .filter(Boolean);
@@ -1985,6 +2061,45 @@ app.post('/api/admin/events', requireAdminToken, async (req, res) => {
     return res.status(201).json({ ok: true });
   });
 
+  const COUPON_CARD_CATEGORIES = [
+    'Roofing', 'Italian Dining', 'Mexican Dining', 'Coffee & Tea', 'HVAC',
+    'Plumbing', 'Electric & Solar', 'Lawn & Landscape', 'Cleaning', 'Pest Control',
+    'Auto Services', 'Salon & Beauty', 'Fitness', 'Dental', 'Insurance',
+    'Real Estate', 'Pet Services', 'Hardware & Retail', 'Chiropractic', 'Mortgage & Lending',
+  ];
+  type CouponCardTier = 'standard' | 'featured' | 'hero';
+  // Tiered action-taker pricing (cents). First 10 paid claims get 20% off the
+  // regular price ($250/$350/$500); claims 11-20 get 10% off. The 3-drop
+  // bundle is Standard only, $638 paid up front.
+  const COUPON_CARD_PRICES: Record<CouponCardTier, { first10: number; next10: number }> = {
+    standard: { first10: 20000, next10: 22500 },
+    featured: { first10: 28000, next10: 31500 },
+    hero: { first10: 40000, next10: 45000 },
+  };
+  const COUPON_CARD_BUNDLE_CENTS = 63800;
+  const couponCardPriceFor = (tier: CouponCardTier, bundle: boolean, paidCount: number) => {
+    if (bundle) return COUPON_CARD_BUNDLE_CENTS;
+    const bracket = paidCount < 10 ? 'first10' : 'next10';
+    return COUPON_CARD_PRICES[tier][bracket];
+  };
+  const couponCardCurrentPrices = (paidCount: number) => {
+    const bracket = paidCount < 10 ? 'first10' : 'next10';
+    return {
+      standard: COUPON_CARD_PRICES.standard[bracket],
+      featured: COUPON_CARD_PRICES.featured[bracket],
+      hero: COUPON_CARD_PRICES.hero[bracket],
+      bundle: COUPON_CARD_BUNDLE_CENTS,
+    };
+  };
+  // Every amount a buyer could legitimately have been charged for this tier.
+  // The webhook accepts any of them: the paid-claim count can move between
+  // checkout and fulfillment, so the single "current" price is not a safe
+  // strict check — but the amount must still be a real price for the tier.
+  const couponCardValidAmounts = (tier: CouponCardTier, bundle: boolean): number[] => {
+    if (bundle) return [COUPON_CARD_BUNDLE_CENTS];
+    return [COUPON_CARD_PRICES[tier].first10, COUPON_CARD_PRICES[tier].next10];
+  };
+  const couponCardTierLabel = (tier: CouponCardTier) => tier === 'featured' ? 'Featured' : tier === 'hero' ? 'Premium Hero' : 'Standard';
   const createJoinCheckoutSession = async (fields: { name: string; business: string; email: string; phone: string; category: string; website: string; description: string; tier: "basic" | "pro" | "premium"; interval: "month" | "year" }) => { if (!process.env.STRIPE_WEBHOOK_SECRET) { throw new Error("Paid activation is temporarily unavailable."); } const stripe = getStripe(); const plans = { basic: { name: "Local Pioneer (Basic)", month: 600, year: 6000 }, pro: { name: "Celina Champion (Pro)", month: 1600, year: 16000 }, premium: { name: "Preston Elite (Premium)", month: 2900, year: 29000 }, }; const plan = plans[fields.tier]; const configuredPrice = process.env[`STRIPE_PRICE_ID_${fields.tier.toUpperCase()}_${fields.interval === "year" ? "ANNUAL" : "MONTHLY"}`] || (fields.interval === "year" ? process.env[`STRIPE_PRICE_ID_${fields.tier.toUpperCase()}`] : undefined); const amount = plan[fields.interval]; const line_items: Stripe.Checkout.SessionCreateParams.LineItem[] = []; let useConfiguredPrice = false; if (configuredPrice) { try { const price = await stripe.prices.retrieve(configuredPrice); if (price.active && price.unit_amount === amount && price.currency === "usd" && price.recurring?.interval === fields.interval && price.recurring.interval_count === 1) { useConfiguredPrice = true; } else { console.warn("Configured Stripe price does not match the plan, using inline pricing:", configuredPrice); } } catch (error) { console.warn("Configured Stripe price could not be verified, using inline pricing:", configuredPrice, error instanceof Error ? error.message : String(error)); } } if (useConfiguredPrice) { line_items.push({ price: configuredPrice, quantity: 1 }); } else { line_items.push({ price_data: { currency: "usd", product_data: { name: `Celina Connection — ${plan.name}` }, unit_amount: amount, recurring: { interval: fields.interval } }, quantity: 1 }); } const appUrl = process.env.APP_URL || SITE_URL; const blackFridayCoupon = (fields.tier === "pro" || fields.tier === "premium") && fields.interval === "year" && blackFridayProAnnualActive() ? await resolveBlackFridayCoupon(stripe) : null; const session = await stripe.checkout.sessions.create({ line_items, mode: "subscription", ...(blackFridayCoupon ? { discounts: [{ coupon: blackFridayCoupon }] } : {}), customer_email: fields.email, success_url: `${appUrl}/join?join_payment=success`, cancel_url: `${appUrl}/join?join_payment=cancel`, metadata: { purchaseType: "join_listing", tier: fields.tier, interval: fields.interval, name: fields.name.slice(0, 200), business: fields.business.slice(0, 200), email: fields.email, phone: fields.phone.slice(0, 100), category: fields.category, website: fields.website.slice(0, 400), description: fields.description.slice(0, 400), }, }); return session.url; }; app.post("/api/registrations", async (req, res) => { const { name, business, email, phone, category, website, description, eventUpdates, listInDirectory, tier, interval, company } = req.body || {}; if (company) return res.status(400).json({ error: "Registration failed spam validation." }); if (!String(name || "").trim() || !String(business || "").trim()) { return res.status(400).json({ error: "Name and business are required." }); } if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ""))) { return res.status(400).json({ error: "A valid email is required." }); } const validCategories = ["Activities & Community", "Arts & Entertainment", "Automotive", "Beauty & Personal Care", "Business Services", "Childcare & Education", "Dining", "Estate Planning", "Events & Venues", "Financial Services", "Fitness & Recreation", "Health & Wellness", "Home & Garden", "Home & Professional Services", "Home Services", "Legal Services", "Medical & Dental", "Mortgage & Lending", "Nonprofits & Churches", "Pet Services", "Professional Services", "Real Estate", "Retail", "Shopping & Retail", "Services", "Trades & Contractors"]; if (!validCategories.includes(String(category || ""))) { return res.status(400).json({ error: "Please choose a business category." }); } const wantsUpdates = eventUpdates !== false; const wantsListing = listInDirectory !== false; const normalizedWebsite = normalizeWebsiteUrl(website); const validTier = tier === "basic" || tier === "pro" || tier === "premium"; const paidPath = wantsListing && validTier && (interval === "month" || interval === "year"); if (wantsListing && !validTier) return res.status(400).json({ error: "Choose a membership plan." }); if (wantsListing && !paidPath) return res.status(400).json({ error: "Choose monthly or annual billing." }); try { const ghlApiKey = process.env.GHL_API_KEY || process.env.GOHIGHLEVEL_API_KEY || process.env.LEADCONNECTOR_API_KEY; const ghlLocationId = process.env.GHL_LOCATION_ID || process.env.GOHIGHLEVEL_LOCATION_ID || process.env.LEADCONNECTOR_LOCATION_ID; if (ghlApiKey && ghlLocationId) { const ghlBaseUrl = (process.env.GHL_API_BASE_URL || "https://services.leadconnectorhq.com").replace(/\/$/, ""); const upsertRes = await fetchWithEmailTimeout(`${ghlBaseUrl}/contacts/upsert`, { method: "POST", headers: { authorization: `Bearer ${ghlApiKey}`, version: process.env.GHL_API_VERSION || "2021-07-28", "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ locationId: ghlLocationId, name: String(name).trim(), email: String(email).trim(), phone: String(phone || "").trim() || undefined, companyName: String(business).trim(), website: normalizedWebsite || undefined, tags: (process.env.GHL_REGISTRATION_TAGS || "celina-connection,registration") + (paidPath ? ",checkout-started" : ""), source: "Celina Connection - Join / Registration" }) }); if (!upsertRes.ok) { console.error("Registration contact upsert failed:", upsertRes.status, await upsertRes.text().catch(() => "")); } } } catch (error) { console.error("Registration contact upsert failed:", error instanceof Error ? error.message : String(error)); } const adminEmail = adminNotificationEmail(); if (adminEmail) { const message: TransactionalEmailMessage = { subject: `New Celina Connection Registration: ${String(name).trim()} — ${String(business).trim()}`, html: `<p>A new registration was submitted for Celina Connection (join the community + directory listing).</p><p><strong>Name:</strong> ${emailHtmlEscape(String(name).trim())}<br /><strong>Business:</strong> ${emailHtmlEscape(String(business).trim())}<br /><strong>Email:</strong> ${emailHtmlEscape(String(email).trim())}<br /><strong>Phone:</strong> ${emailHtmlEscape(String(phone || "").trim() || "None")}<br /><strong>Category:</strong> ${emailHtmlEscape(String(category))}<br /><strong>Website:</strong> ${emailHtmlEscape(normalizedWebsite || "None")}<br /><strong>Description:</strong><br />${emailHtmlEscape(String(description || "").trim() || "None")}</p><p><strong>Event updates:</strong> ${wantsUpdates ? "Yes" : "No"}<br /><strong>List in directory:</strong> ${wantsListing ? "Yes" : "No"}</p>`, text: `A new registration was submitted for Celina Connection (join the community + directory listing).
 
 Name: ${String(name).trim()}
@@ -2863,6 +2978,100 @@ Context & Rules:
     } catch (error: any) {
       console.error("AI Chat Error:", error);
       return res.status(500).json({ error: "Celina AI could not answer right now. Please try again soon." });
+    }
+  });
+
+  app.get('/api/coupon-card/claims', async (_req, res) => {
+    try {
+      const claims = await repository.listCouponCardClaims();
+      const claimedCategories = new Set(claims.map((claim) => claim.category));
+      const paidCount = claims.length;
+      res.json({
+        categories: COUPON_CARD_CATEGORIES.map((category) => ({ category, claimed: claimedCategories.has(category) })),
+        featuredClaimed: claims.some((claim) => claim.tier === 'featured'),
+        heroClaimed: claims.some((claim) => claim.tier === 'hero'),
+        paidCount,
+        soldOut: paidCount >= 20,
+        prices: couponCardCurrentPrices(paidCount),
+        priceBracket: paidCount < 10 ? 'first10' : 'next10',
+      });
+    } catch (error) {
+      console.error('Coupon card claims lookup failed:', error instanceof Error ? error.message : String(error));
+      res.status(503).json({ error: 'Coupon card availability is temporarily unavailable. Please refresh to try again.' });
+    }
+  });
+
+  app.post('/api/coupon-card/checkout', async (req, res) => {
+    const { business, contactName, email, phone, offer, tier, category, bundle, company } = req.body || {};
+    if (company) return res.status(400).json({ error: 'Coupon card checkout failed spam validation.' });
+    if (!String(business || '').trim() || !String(contactName || '').trim() || !String(offer || '').trim()) {
+      return res.status(400).json({ error: 'Business name, your name, and your coupon offer are required.' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ''))) {
+      return res.status(400).json({ error: 'A valid email is required.' });
+    }
+    const validTier = tier === 'standard' || tier === 'featured' || tier === 'hero';
+    if (!validTier) return res.status(400).json({ error: 'Choose a coupon tier.' });
+    if (!COUPON_CARD_CATEGORIES.includes(String(category || ''))) {
+      return res.status(400).json({ error: 'Choose a coupon category.' });
+    }
+    const wantsBundle = bundle === true;
+    if (wantsBundle && tier !== 'standard') {
+      return res.status(400).json({ error: 'The 3-drop bundle is Standard only.' });
+    }
+    try {
+      const claims = await repository.listCouponCardClaims();
+      if (claims.length >= 20) {
+        return res.status(400).json({ error: 'All 20 coupon slots for this drop are claimed.' });
+      }
+      if (claims.some((claim) => claim.category === category)) {
+        return res.status(400).json({ error: 'That category is already claimed for this drop. Please choose another category.' });
+      }
+      if (tier === 'featured' && claims.some((claim) => claim.tier === 'featured')) {
+        return res.status(400).json({ error: 'The Featured slot is already claimed for this drop.' });
+      }
+      if (tier === 'hero' && claims.some((claim) => claim.tier === 'hero')) {
+        return res.status(400).json({ error: 'The Premium Hero slot is already claimed for this drop.' });
+      }
+      if (!process.env.STRIPE_WEBHOOK_SECRET) {
+        return res.status(503).json({ error: 'Paid checkout is temporarily unavailable. Please contact Celina Connection and we will help you lock your slot.' });
+      }
+      const stripe = getStripe();
+      const amount = couponCardPriceFor(tier, wantsBundle, claims.length);
+      const appUrl = process.env.APP_URL || SITE_URL;
+      const session = await stripe.checkout.sessions.create({
+        payment_method_types: ['card'],
+        line_items: [{
+          price_data: {
+            currency: 'usd',
+            product_data: {
+              name: `Celina Connection — Coupon Card (${couponCardTierLabel(tier)}${wantsBundle ? ', 3-drop bundle' : ''})`,
+              description: `Coupon slot for ${category} — oversized 9x12 postcard to 5,000 Celina 75009 homes, first batch January 1, 2027.`,
+            },
+            unit_amount: amount,
+          },
+          quantity: 1,
+        }],
+        mode: 'payment',
+        customer_email: String(email).trim(),
+        success_url: `${appUrl}/coupon-card?coupon_payment=success`,
+        cancel_url: `${appUrl}/coupon-card?coupon_payment=cancel`,
+        metadata: {
+          purchaseType: 'coupon_card',
+          tier,
+          category: String(category),
+          business: String(business).trim().slice(0, 200),
+          contactName: String(contactName).trim().slice(0, 200),
+          email: String(email).trim(),
+          phone: String(phone || '').trim().slice(0, 100),
+          offer: String(offer).trim().slice(0, 200),
+          bundle: wantsBundle ? 'yes' : 'no',
+        },
+      });
+      return res.json({ url: session.url });
+    } catch (error) {
+      console.error('Coupon card checkout failed:', error instanceof Error ? error.message : String(error));
+      return res.status(500).json({ error: 'We could not open coupon checkout right now. Please try again in a moment.' });
     }
   });
 
