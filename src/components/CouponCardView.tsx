@@ -39,6 +39,8 @@ type CouponCardClaims = {
 
 const FALLBACK_PRICES = { standard: 20000, featured: 28000, hero: 40000, bundle: 63800 };
 const REGULAR_PRICES = { standard: 250, featured: 350, hero: 500 };
+const FIRST10_PRICES = { standard: 200, featured: 280, hero: 400 };
+const NEXT10_PRICES = { standard: 225, featured: 315, hero: 450 };
 
 const TIERS: { id: CouponCardTier; name: string; blurb: string; slots: string }[] = [
   { id: 'standard', name: 'Standard', blurb: 'Your coupon on the card — one slot per category.', slots: '18 slots' },
@@ -204,6 +206,9 @@ export default function CouponCardView() {
                       <span className="mt-1 block text-lg font-extrabold text-slate-900">
                         ${price}
                         <span className="ml-2 text-sm font-semibold text-slate-400 line-through">${REGULAR_PRICES[option.id]}</span>
+                      </span>
+                      <span className="mt-1 block text-xs leading-relaxed text-slate-500">
+                        First 10: ${FIRST10_PRICES[option.id]} · Next 10: ${NEXT10_PRICES[option.id]}
                       </span>
                       <span className="mt-1 block text-xs leading-relaxed text-slate-600">{option.blurb}</span>
                       <span className="mt-1 block text-xs font-bold text-slate-500">{taken ? 'Claimed' : option.slots}</span>
