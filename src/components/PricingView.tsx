@@ -339,85 +339,6 @@ export default function PricingView({
           );
         })}
 
-        {/* Featured Add-On: Celina Coupon Card mailer */}
-        <motion.div
-          whileHover={{ y: -5 }}
-          id="pricing-card-coupon-card"
-          className="relative rounded-3xl border p-6 flex flex-col justify-between transition-all duration-300 h-full border-orange-500 bg-gradient-to-b from-orange-50 via-amber-50/70 to-white text-[var(--cc-deep-navy)] shadow-lg ring-1 ring-orange-400"
-        >
-          {/* Featured Ribbon */}
-          <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-orange-500 text-white shadow-sm">
-            Featured
-          </span>
-
-          {/* Card Header */}
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider opacity-60">
-                Featured Add-On
-              </span>
-              <Megaphone className="w-6 h-6 text-orange-500" />
-            </div>
-
-            <div className="flex items-baseline gap-1">
-              <span className="font-display text-4xl sm:text-5xl font-black tracking-tight">
-                from ${couponFromPrice}
-              </span>
-              <span className="text-xs font-medium opacity-70">/one-time</span>
-              {couponFromPrice < 250 && (
-                <span className="text-sm font-bold text-slate-400 line-through ml-1">$250</span>
-              )}
-            </div>
-
-            <p className="text-xs leading-relaxed opacity-80 min-h-[40px]">
-              Celina Coupon Card — one oversized 9×12 postcard, mailed to 5,000 Celina 75009 homes. Twenty slots, one business per category.
-            </p>
-
-            <hr className="opacity-10" />
-
-            {/* Features List */}
-            <ul className="space-y-3 pt-2 text-xs">
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-emerald-500 mt-0.5 flex-shrink-0" />
-                <span className="font-medium opacity-95">20 slots, one per category — first paid claim locks it</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-emerald-500 mt-0.5 flex-shrink-0" />
-                <span className="font-medium opacity-95">
-                  Action-taker pricing, this week only — first 10 slots at 20% off, next 10 at 10% off.
-                  {couponClaims && ` ${couponSlotsLeft} of 20 slots left.`}
-                </span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-emerald-500 mt-0.5 flex-shrink-0" />
-                <span className="font-medium opacity-95">Featured and Premium Hero — full-width spots at the top of the back and front of the card. One of each.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-emerald-500 mt-0.5 flex-shrink-0" />
-                <span className="font-medium opacity-95">Full refund if the drop doesn&apos;t fill — nothing prints until paid slots cover the drop.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <Check className="w-4 h-4 text-emerald-500 mt-0.5 flex-shrink-0" />
-                <span className="font-medium opacity-95">First batch ships January 1, 2027.</span>
-              </li>
-            </ul>
-          </div>
-
-          {/* Add-On Action button */}
-          <div className="pt-8">
-            <a
-              id="btn-coupon-card"
-              href="/coupon-card"
-              className="w-full py-3 px-4 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer bg-gradient-to-r from-orange-500 to-orange-600 text-white hover:from-orange-600 hover:to-orange-700 shadow-md shadow-orange-100"
-            >
-              {couponSoldOut ? 'Join the waitlist' : 'Claim your slot'}
-              <ArrowRight className="w-4 h-4" />
-            </a>
-            <p className="text-[10px] text-center mt-2 text-slate-400">
-              Secure payment with Stripe.
-            </p>
-          </div>
-        </motion.div>
       </div>
 
       <p className="text-center text-[11px] leading-5 text-slate-400">
@@ -442,13 +363,13 @@ export default function PricingView({
           <div className="bg-[var(--cc-deep-navy)] p-6 sm:p-8 text-white">
             <span className="inline-flex items-center gap-1.5 bg-orange-100 text-orange-800 text-[10px] font-extrabold uppercase px-3 py-1 rounded-full tracking-wider">
               <Sparkles className="h-3 w-3" />
-              Coming Soon for Paid Members
+              Live now — more coming soon
             </span>
             <h3 className="mt-4 font-display text-2xl sm:text-3xl font-black tracking-tight">
               Business Boosts are on the way
             </h3>
             <p className="mt-3 text-sm leading-relaxed text-slate-200">
-              Optional add-ons are being shaped for local businesses that want extra visibility around events, offers, launches, photos, print, and community campaigns.
+              The Celina Coupon Card mailer is live now. More optional add-ons are being shaped for local businesses that want extra visibility around events, offers, launches, photos, print, and community campaigns.
             </p>
             <div className="mt-6 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-1">
               <div className="rounded-2xl border border-white/10 bg-white/10 p-4">
@@ -463,6 +384,79 @@ export default function PricingView({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 p-4 sm:p-5 gap-4">
+            {/* Live Boost: Celina Coupon Card mailer */}
+            <div
+              id="boost-coupon-card"
+              className="group relative flex min-h-[190px] flex-col justify-between overflow-hidden rounded-2xl border p-4 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg md:col-span-2 border-orange-300 bg-gradient-to-br from-orange-50 to-amber-50 text-[var(--cc-deep-navy)]"
+            >
+              <div className="space-y-4">
+                <div className="flex items-start justify-between gap-4">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-orange-500 text-white">
+                    <Megaphone className="h-5 w-5" />
+                  </span>
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[9px] font-black uppercase tracking-wider text-emerald-700">
+                      Available now
+                    </span>
+                    <span className="rounded-full border border-orange-200 bg-orange-50 px-2.5 py-1 text-[9px] font-black uppercase tracking-wider text-orange-700">
+                      Featured
+                    </span>
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <h4 className="font-display text-base font-black leading-tight">Celina Coupon Card</h4>
+                    <span className="text-sm font-black text-orange-600">
+                      from ${couponFromPrice}/one-time
+                    </span>
+                    {couponFromPrice < 250 && (
+                      <span className="text-xs font-bold text-slate-400 line-through">$250</span>
+                    )}
+                  </div>
+                  <p className="text-xs font-semibold leading-relaxed text-slate-600">
+                    One oversized 9×12 postcard, mailed to 5,000 Celina 75009 homes. Twenty slots, one business per category.
+                  </p>
+                  <ul className="space-y-1.5 pt-1 text-xs">
+                    <li className="flex items-start gap-2">
+                      <Check className="w-4 h-4 text-emerald-500 mt-0.5 flex-shrink-0" />
+                      <span className="font-medium text-slate-700">20 slots, one per category — first paid claim locks it</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="w-4 h-4 text-emerald-500 mt-0.5 flex-shrink-0" />
+                      <span className="font-medium text-slate-700">
+                        Action-taker pricing, this week only — first 10 slots at 20% off, next 10 at 10% off.
+                        {couponClaims && ` ${couponSlotsLeft} of 20 slots left.`}
+                      </span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="w-4 h-4 text-emerald-500 mt-0.5 flex-shrink-0" />
+                      <span className="font-medium text-slate-700">Featured and Premium Hero — full-width spots at the top of the back and front of the card. One of each.</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="w-4 h-4 text-emerald-500 mt-0.5 flex-shrink-0" />
+                      <span className="font-medium text-slate-700">Full refund if the drop doesn&apos;t fill — nothing prints until paid slots cover the drop.</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <Check className="w-4 h-4 text-emerald-500 mt-0.5 flex-shrink-0" />
+                      <span className="font-medium text-slate-700">First batch ships January 1, 2027.</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+              <div className="mt-5 border-t border-orange-200/70 pt-3">
+                <a
+                  id="btn-boost-coupon-card"
+                  href="/coupon-card"
+                  className="w-full py-3 px-4 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer bg-gradient-to-r from-orange-500 to-orange-600 text-white hover:from-orange-600 hover:to-orange-700 shadow-md shadow-orange-100"
+                >
+                  {couponSoldOut ? 'Join the waitlist' : 'Claim your slot'}
+                  <ArrowRight className="w-4 h-4" />
+                </a>
+                <p className="text-[10px] text-center mt-2 text-slate-400">
+                  Secure payment with Stripe.
+                </p>
+              </div>
+            </div>
             {paidAddOns.map((addon) => {
               const AddonIcon = addon.icon;
 
