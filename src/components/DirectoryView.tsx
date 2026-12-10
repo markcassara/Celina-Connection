@@ -64,7 +64,6 @@ interface DirectoryViewProps {
   homeMode?: boolean;
 }
 
-const INLINE_AI_AUTO_COLLAPSE_MS = 30000;
 const HERO_STATEMENTS = [
   'Find something local in Celina.',
   'Meet your next favorite place in Celina.',
@@ -281,15 +280,17 @@ export default function DirectoryView({
     );
   };
 
+  // Close the inline AI panel with Escape. It never closes on a timer.
   useEffect(() => {
-    if (!isInlineAiExpanded || isAiSearching) return;
+    if (!isInlineAiExpanded) return;
 
-    const timer = window.setTimeout(() => {
-      setIsInlineAiExpanded(false);
-    }, INLINE_AI_AUTO_COLLAPSE_MS);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsInlineAiExpanded(false);
+    };
 
-    return () => window.clearTimeout(timer);
-  }, [isInlineAiExpanded, isAiSearching, inlineAiMessages.length]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isInlineAiExpanded]);
 
   useEffect(() => {
     if (!isInlineAiExpanded) return;
@@ -421,10 +422,7 @@ export default function DirectoryView({
 
   const handleAiSearch = async () => {
     const query = searchTerm.trim();
-    if (!query || isAiSearching) {
-      if (!query) alert("Please enter a search phrase to get AI search insights.");
-      return;
-    }
+    if (!query || isAiSearching) return;
 
     const userMessage = { id: `user-${Date.now()}`, role: 'user' as const, text: query };
     const chatMessages = [...inlineAiMessages, userMessage].slice(-8);
@@ -435,63 +433,78 @@ export default function DirectoryView({
     setAiSearchInsights(null);
     setAiMatchingIds(null);
 
-    try {
-      const minimizedBusinesses = businesses.map(b => ({
-        id: b.id,
-        name: b.name,
-        category: b.category,
-        description: b.description,
-        address: b.address,
-        hours: b.hours,
-        phone: b.phone,
-        website: b.website,
-        tier: b.tier,
-        rating: b.reviews.length
-          ? (b.reviews.reduce((acc, r) => acc + r.rating, 0) / b.reviews.length).toFixed(1)
-          : "No reviews yet",
-      }));
-
-      const [searchRes, chatRes] = await Promise.all([
-        fetch('/api/ai/search', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query, businesses: minimizedBusinesses })
-        }),
-        fetch('/api/ai/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            messages: chatMessages.map((msg) => ({ role: msg.role, text: msg.text })),
-            businesses: minimizedBusinesses,
-          })
-        })
+    // The chat reply is shown as soon as it resolves; the directory filter
+    // is applied when the search result lands. Neither waits for the other.
+    let assistantReplyPosted = false;
+    const postAssistantMessage = (text: string) => {
+      if (assistantReplyPosted) return;
+      assistantReplyPosted = true;
+      setInlineAiMessages((prev) => [
+        ...prev,
+        { id: `assistant-${Date.now()}`, role: 'assistant', text },
       ]);
+    };
 
-      if (!searchRes.ok || !chatRes.ok) {
-        throw new Error("Celina AI could not find recommendations right now.");
-      }
+    const minimizedBusinesses = businesses.map(b => ({
+      id: b.id,
+      name: b.name,
+      category: b.category,
+      description: b.description,
+      address: b.address,
+      hours: b.hours,
+      phone: b.phone,
+      website: b.website,
+      tier: b.tier,
+      rating: b.reviews.length
+        ? (b.reviews.reduce((acc, r) => acc + r.rating, 0) / b.reviews.length).toFixed(1)
+        : "No reviews yet",
+    }));
 
-      const searchData = await searchRes.json();
-      const chatData = await chatRes.json();
-      const responseText = chatData.text || searchData.insights || "I found matching Celina listings, but couldn't generate a detailed response.";
+    const chatRequest = fetch('/api/ai/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        messages: chatMessages.map((msg) => ({ role: msg.role, text: msg.text })),
+        businesses: minimizedBusinesses,
+      })
+    }).then(async (res) => {
+      if (!res.ok) throw new Error("Celina AI could not answer right now.");
+      return res.json();
+    });
 
+    const searchRequest = fetch('/api/ai/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, businesses: minimizedBusinesses })
+    }).then(async (res) => {
+      if (!res.ok) throw new Error("Celina AI could not search right now.");
+      return res.json();
+    });
+
+    chatRequest.then((chatData) => {
+      const responseText = chatData.text || "I found matching Celina listings, but couldn't generate a detailed response.";
       setAiSearchInsights(responseText);
+      postAssistantMessage(responseText);
+    }).catch((err) => {
+      console.error(err);
+    });
+
+    searchRequest.then((searchData) => {
       setAiMatchingIds(searchData.matchingIds || []);
       setIsAiFilterActive(true);
-      setInlineAiMessages((prev) => [
-        ...prev,
-        { id: `assistant-${Date.now()}`, role: 'assistant', text: responseText },
-      ]);
-    } catch (err: any) {
+      // If the chat reply never landed, fall back to the search insights
+      // so the user still gets an answer.
+      if (searchData.insights) postAssistantMessage(searchData.insights);
+    }).catch((err) => {
       console.error(err);
+    });
+
+    await Promise.allSettled([chatRequest, searchRequest]);
+    if (!assistantReplyPosted) {
       setAiSearchError("Celina AI is taking a short break. Regular directory search is still ready.");
-      setInlineAiMessages((prev) => [
-        ...prev,
-        { id: `assistant-error-${Date.now()}`, role: 'assistant', text: "I couldn't reach Celina AI just now. You can still use the regular directory search while we retry." },
-      ]);
-    } finally {
-      setIsAiSearching(false);
+      postAssistantMessage("I couldn't reach Celina AI just now. You can still use the regular directory search while we retry.");
     }
+    setIsAiSearching(false);
   };
 
   const createdAtTime = (business: Business) => {
@@ -789,7 +802,7 @@ export default function DirectoryView({
 
       {/* Search and Hero Area */}
       <div>
-      <div className={`${isInlineAiExpanded ? 'min-h-[410px]' : ''} relative overflow-visible ${homeMode ? 'left-1/2 min-h-[560px] w-screen -translate-x-1/2 rounded-none border-y border-white/10 px-4 py-10 sm:min-h-[600px] sm:px-8 sm:py-16 lg:min-h-[640px] lg:px-12 lg:py-20' : 'rounded-3xl p-5 sm:p-7 md:p-9'} ${homeMode ? 'bg-[var(--cc-deep-navy)] text-white' : 'bg-gradient-to-br from-[var(--cc-deep-navy)] via-[#1b4a78] to-[#143a63] text-white'} shadow-md flex`} id={homeMode ? 'community-front-page-hero' : undefined}>
+      <div className={`relative overflow-visible ${homeMode ? 'left-1/2 min-h-[560px] w-screen -translate-x-1/2 rounded-none border-y border-white/10 px-4 py-10 sm:min-h-[600px] sm:px-8 sm:py-16 lg:min-h-[640px] lg:px-12 lg:py-20' : 'rounded-3xl p-5 sm:p-7 md:p-9'} ${homeMode ? 'bg-[var(--cc-deep-navy)] text-white' : 'bg-gradient-to-br from-[var(--cc-deep-navy)] via-[#1b4a78] to-[#143a63] text-white'} shadow-md flex`} id={homeMode ? 'community-front-page-hero' : undefined}>
         {homeMode && <HeroPhotoBackdrop />}
         <div className={`absolute inset-0 pointer-events-none ${homeMode ? 'bg-[linear-gradient(90deg,rgba(4,22,42,0.80)_0%,rgba(7,36,65,0.62)_44%,rgba(7,36,65,0.38)_100%),radial-gradient(ellipse_at_82%_18%,rgba(249,115,22,0.18),transparent_34%)]' : 'bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-amber-500/10 via-transparent to-transparent'}`} />
         <div className={`relative z-10 w-full ${homeMode ? 'mx-auto flex max-w-5xl flex-col items-center text-center' : 'flex flex-col space-y-4'}`}>
@@ -858,15 +871,15 @@ export default function DirectoryView({
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.3 }}
-            className={`${isInlineAiExpanded ? 'h-[360px]' : 'flex-none'} w-full ${homeMode ? 'max-w-4xl' : 'max-w-none'} pt-2 sm:pt-3 flex transition-all duration-300`}
+            className={`w-full ${homeMode ? 'max-w-4xl' : 'max-w-none'} pt-2 sm:pt-3`}
           >
             <div
               id="directory-inline-ai-chat"
-              className={`w-full flex h-full flex-col overflow-hidden rounded-[1.65rem] ${homeMode ? 'bg-slate-100/95 text-slate-900 ring-2 ring-white/80 shadow-[0_24px_70px_rgba(2,20,40,0.34)]' : 'bg-white/10 text-white ring-1 ring-white/10'} backdrop-blur-md`}
+              className={`w-full flex flex-col overflow-hidden rounded-[1.65rem] ${isInlineAiExpanded ? 'max-h-[min(460px,70dvh)]' : ''} ${homeMode ? 'bg-slate-100/95 text-slate-900 ring-2 ring-white/80 shadow-[0_24px_70px_rgba(2,20,40,0.34)]' : 'bg-white/10 text-white ring-1 ring-white/10'} backdrop-blur-md`}
             >
               {isAiEnabled && isInlineAiExpanded && (
-                <div className={`relative h-[250px] flex-none overflow-hidden px-3 sm:px-5 py-3 ${homeMode ? 'bg-slate-100/95' : 'bg-[var(--cc-deep-navy)]/20'}`}>
-                  <div className={`mb-1 flex items-center justify-between gap-3 text-[10px] font-black uppercase tracking-widest ${homeMode ? 'text-[var(--cc-deep-navy)]' : 'text-orange-200/90'}`}>
+                <div className={`flex min-h-0 flex-1 flex-col px-3 sm:px-5 py-3 ${homeMode ? 'bg-slate-100/95' : 'bg-[var(--cc-deep-navy)]/20'}`}>
+                  <div className={`mb-1 flex flex-none items-center justify-between gap-3 text-[10px] font-black uppercase tracking-widest ${homeMode ? 'text-[var(--cc-deep-navy)]' : 'text-orange-200/90'}`}>
                     <span>Celina AI</span>
                     <button
                       type="button"
@@ -877,52 +890,52 @@ export default function DirectoryView({
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
-                  {inlineAiMessages.filter((msg) => msg.id !== 'welcome').slice(-4).map((msg, index, visibleMessages) => {
-                    const isAi = msg.role === 'assistant';
-                    const isWelcome = msg.id === 'welcome';
+                  <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto py-1 pr-1">
+                    {inlineAiMessages.map((msg) => {
+                      const isAi = msg.role === 'assistant';
 
-                    if (isWelcome) {
+                      if (msg.id === 'welcome') {
+                        return (
+                          <div key={msg.id} className={`flex items-center gap-2 px-1.5 py-0.5 text-[11px] font-medium leading-relaxed ${homeMode ? 'text-slate-700' : 'text-slate-300'}`}>
+                            <Sparkles className="h-3.5 w-3.5 text-orange-300 flex-shrink-0" />
+                            <span>{msg.text}</span>
+                          </div>
+                        );
+                      }
+
                       return (
-                        <div key={msg.id} className={`flex items-center gap-2 px-1.5 py-0.5 text-[11px] font-medium leading-relaxed ${homeMode ? 'text-slate-700' : 'text-slate-300'}`}>
-                          <Sparkles className="h-3.5 w-3.5 text-orange-300 flex-shrink-0" />
-                          <span>{msg.text}</span>
+                        <div key={msg.id} className={`flex ${isAi ? 'justify-start' : 'justify-end'}`}>
+                          <div className={`flex items-start gap-2 max-w-[92%] ${isAi ? '' : 'flex-row-reverse'}`}>
+                            <div className={`mt-0.5 h-6 w-6 rounded-full flex items-center justify-center flex-shrink-0 ${isAi ? (homeMode ? 'bg-orange-100 text-orange-700' : 'bg-white/10 text-orange-200') : 'bg-orange-500 text-white'}`}>
+                              {isAi ? <Sparkles className="w-3 h-3" /> : <MessageSquare className="w-3 h-3" />}
+                            </div>
+                            <div className={`rounded-2xl px-3.5 py-2 text-xs font-medium leading-relaxed ${
+                              isAi
+                                ? homeMode ? 'bg-white text-slate-800 ring-1 ring-slate-200 rounded-tl-md shadow-sm' : 'bg-white/10 text-slate-100 rounded-tl-md'
+                                : 'bg-orange-500 text-white rounded-tr-md shadow-sm shadow-orange-950/20'
+                            }`}>
+                              {isAi ? renderFormattedAiText(msg.text) : <p>{msg.text}</p>}
+                            </div>
+                          </div>
                         </div>
                       );
-                    }
-
-                    const age = visibleMessages.length - index - 1;
-                    return (
-                      <div key={msg.id} className={`absolute inset-x-3 top-12 sm:inset-x-5 flex transition-all duration-700 ease-out ${isAi ? 'justify-start' : 'justify-end'} ${age === 0 ? 'z-30 translate-y-0 scale-100 opacity-100' : age === 1 ? 'z-20 -translate-y-3 scale-[0.985] opacity-35' : age === 2 ? 'z-10 -translate-y-6 scale-[0.97] opacity-15' : 'z-0 -translate-y-9 scale-[0.95] opacity-0'}`}>
-                        <div className={`flex items-start gap-2 max-w-[92%] ${isAi ? '' : 'flex-row-reverse'}`}>
-                          <div className={`mt-0.5 h-6 w-6 rounded-full flex items-center justify-center flex-shrink-0 ${isAi ? (homeMode ? 'bg-orange-100 text-orange-700' : 'bg-white/10 text-orange-200') : 'bg-orange-500 text-white'}`}>
-                            {isAi ? <Sparkles className="w-3 h-3" /> : <MessageSquare className="w-3 h-3" />}
-                          </div>
-                          <div className={`rounded-2xl px-3.5 py-2 text-xs font-medium leading-relaxed ${
-                            isAi
-                              ? homeMode ? 'bg-white text-slate-800 ring-1 ring-slate-200 rounded-tl-md shadow-sm' : 'bg-white/10 text-slate-100 rounded-tl-md'
-                              : 'bg-orange-500 text-white rounded-tr-md shadow-sm shadow-orange-950/20'
-                          }`}>
-                            {isAi ? renderFormattedAiText(msg.text) : <p>{msg.text}</p>}
-                          </div>
+                    })}
+                    {isAiSearching && (
+                      <div className="flex items-center gap-2 px-2 py-1 text-[11px] font-bold text-orange-200">
+                        <div className="flex items-center gap-1">
+                          <span className="h-1.5 w-1.5 bg-orange-500 rounded-full animate-bounce [animation-delay:-0.3s]" />
+                          <span className="h-1.5 w-1.5 bg-orange-500 rounded-full animate-bounce [animation-delay:-0.15s]" />
+                          <span className="h-1.5 w-1.5 bg-orange-500 rounded-full animate-bounce" />
                         </div>
+                        <span className={homeMode ? 'text-slate-700' : ''}>Celina AI is checking local listings...</span>
                       </div>
-                    );
-                  })}
-                  {isAiSearching && (
-                    <div className="flex items-center gap-2 px-2 py-1 text-[11px] font-bold text-orange-200">
-                      <div className="flex items-center gap-1">
-                        <span className="h-1.5 w-1.5 bg-orange-500 rounded-full animate-bounce [animation-delay:-0.3s]" />
-                        <span className="h-1.5 w-1.5 bg-orange-500 rounded-full animate-bounce [animation-delay:-0.15s]" />
-                        <span className="h-1.5 w-1.5 bg-orange-500 rounded-full animate-bounce" />
-                      </div>
-                      <span className={homeMode ? 'text-slate-700' : ''}>Celina AI is checking local listings...</span>
-                    </div>
-                  )}
-                  <div ref={inlineAiEndRef} />
+                    )}
+                    <div ref={inlineAiEndRef} />
+                  </div>
                 </div>
               )}
 
-              <div className={`flex flex-col sm:flex-row items-stretch gap-2 p-2 border-t ${homeMode ? 'bg-white border-slate-200' : 'bg-white/10 border-white/10'}`}>
+              <div className={`flex flex-none flex-col sm:flex-row items-stretch gap-2 p-2 border-t ${homeMode ? 'bg-white border-slate-200' : 'bg-white/10 border-white/10'}`}>
                 <div className="relative flex-grow">
                   <Search className={`absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 ${homeMode ? 'text-orange-500' : 'text-orange-200'}`} />
                   <input
@@ -930,7 +943,6 @@ export default function DirectoryView({
                     id="search-input"
                     placeholder={homeMode ? "Search businesses, events, or categories..." : isAiEnabled ? "Ask about Celina happenings, people, places..." : "Search dining, boutique shops, home services..."}
                     value={searchTerm}
-                    onFocus={() => setIsInlineAiExpanded(true)}
                     onChange={(e) => {
                       setSearchTerm(e.target.value);
                       if (!e.target.value) {
@@ -983,7 +995,7 @@ export default function DirectoryView({
               </div>
 
               {/* Trending Quick Search Chips */}
-              <div className={`flex flex-wrap items-center gap-1.5 px-3.5 pb-2.5 pt-1 text-[11px] border-t ${homeMode ? 'border-slate-200 bg-slate-50' : 'border-white/5'}`}>
+              <div className={`flex flex-none flex-wrap items-center gap-1.5 px-3.5 pb-2.5 pt-1 text-[11px] border-t ${homeMode ? 'border-slate-200 bg-slate-50' : 'border-white/5'}`}>
                 <span className={`${homeMode ? 'text-slate-600' : 'text-slate-300'} font-bold tracking-wide uppercase text-[9px] mr-1 flex items-center gap-1`}>
                   <Sparkles className="w-2.5 h-2.5 text-amber-300" /> Trending:
                 </span>
