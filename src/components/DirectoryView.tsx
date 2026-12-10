@@ -791,6 +791,177 @@ export default function DirectoryView({
     }
   };
 
+  // Shared business card — used by the directory grid and the home AI matches.
+  const renderBusinessCard = (b: Business) => {
+    const isPremium = b.tier === 'premium';
+    const isPro = b.tier === 'pro';
+    const isBasic = b.tier === 'basic';
+    const canShowWebsiteHours = isBasic || isPro || isPremium;
+    const ratingSum = b.reviews.reduce((sum, r) => sum + r.rating, 0);
+    const avgRating = b.reviews.length ? (ratingSum / b.reviews.length).toFixed(1) : null;
+    const cardImage = primaryListingImage(b);
+
+    return (
+      <motion.div
+        key={b.id}
+        layout
+        onClick={() => onSelectBusiness(b)}
+        id={`business-card-${b.id}`}
+        className={`group relative flex flex-col justify-between overflow-hidden rounded-xl bg-white border border-slate-200/90 ${isNewListing(b) ? 'ring-2 ring-orange-200' : ''} hover:border-orange-300 hover:shadow-md transition-all duration-200 cursor-pointer p-3.5 space-y-2.5`}
+        whileHover={{ y: -2 }}
+      >
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[9px] font-bold uppercase tracking-wider text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+              {b.category}
+            </span>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {getNewListingBadge(b)}
+              {b.isUnclaimed ? (
+                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[9px] font-black bg-rose-900 text-white uppercase tracking-wide">
+                  ⚠️ Unclaimed
+                </span>
+              ) : (
+                getTierBadge(b.tier)
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-start gap-2.5">
+            {b.logoUrl && (
+              <div className="h-10 w-10 flex-shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
+                <img loading="lazy" decoding="async"
+                  src={b.logoUrl}
+                  alt={`${b.name} logo`}
+                  referrerPolicy="no-referrer"
+                  onError={(event) => handleListingImageError(event, '/images/celina-connection-logo.png')}
+                  className="h-full w-full object-cover"
+                />
+              </div>
+            )}
+            <div className="min-w-0">
+              <h4 className="font-display font-bold text-[var(--cc-deep-navy)] group-hover:text-orange-600 transition-colors text-sm leading-snug truncate">
+                {b.name}
+              </h4>
+              <div className="flex items-center gap-1 mt-0.5">
+                {avgRating ? (
+                  <>
+                    <div className="flex text-amber-400">
+                      {[...Array(5)].map((_, i) => (
+                        <Star
+                          key={i}
+                          className={`w-3 h-3 ${
+                            i < Math.floor(Number(avgRating))
+                              ? 'fill-amber-400'
+                              : 'text-slate-200'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span className="text-xs font-extrabold text-slate-800">{avgRating}</span>
+                    <span className="text-[10px] text-slate-500 font-medium">({b.reviews.length} {b.reviews.length === 1 ? 'review' : 'reviews'})</span>
+                  </>
+                ) : (
+                  <span className="text-[10px] text-slate-400 font-medium flex items-center gap-1">
+                    <Star className="w-3 h-3 text-slate-300" /> No reviews yet
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {cardImage && (
+            <div className="h-24 w-full overflow-hidden rounded-lg bg-slate-100 border border-slate-100">
+              <img loading="lazy" decoding="async"
+                src={cardImage}
+            alt={`${b.name} photo`}
+            referrerPolicy="no-referrer"
+            onError={(event) => handleListingImageError(event)}
+                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+            </div>
+          )}
+
+          <p className="text-slate-600 text-xs leading-relaxed line-clamp-2">
+            {b.description}
+          </p>
+
+          <div className="space-y-1 text-slate-500 text-[11px]">
+            {b.address && (
+              <div className="flex items-center gap-1.5">
+                <MapPin className="w-3 h-3 text-slate-400 flex-shrink-0" />
+                <span className="truncate">{b.address}</span>
+              </div>
+            )}
+            <div className="flex items-center gap-1.5">
+              <Phone className="w-3 h-3 text-slate-400 flex-shrink-0" />
+              <span>{b.phone}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="pt-2 border-t border-slate-100 flex flex-col gap-1.5 text-xs font-bold text-slate-700">
+          <div className="flex items-center justify-between gap-2">
+            {b.isUnclaimed ? (
+              <button
+                id={`claim-now-btn-${b.id}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setClaimTarget(b);
+                }}
+                className="px-3 py-1 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 text-[var(--cc-deep-navy)] font-black text-xs shadow-sm hover:from-amber-300 hover:to-orange-400 transition-all cursor-pointer flex items-center gap-1"
+              >
+                <Sparkles className="w-3 h-3 fill-[var(--cc-deep-navy)]" />
+                <span>Claim Now</span>
+              </button>
+            ) : (
+              <span className="text-orange-600 group-hover:underline text-[11px]">
+                View Profile &gt;
+              </span>
+            )}
+
+            <div className="flex items-center gap-2.5">
+              {renderLikeButton(b, true)}
+              <button
+                id={`share-listing-btn-${b.id}`}
+                onClick={(e) => handleShareListing(b, e)}
+                className="text-slate-500 hover:text-orange-600 transition-colors flex items-center gap-1 cursor-pointer text-[11px] font-bold"
+                title="Share this listing"
+              >
+                <Share2 className="w-3 h-3 text-orange-500 flex-shrink-0" />
+                <span>{copiedShareId === b.id ? 'Copied' : 'Share'}</span>
+              </button>
+              <button
+                id={`show-map-btn-${b.id}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSelectedMapBusiness(b);
+                }}
+                className="text-slate-500 hover:text-orange-600 transition-colors flex items-center gap-1 cursor-pointer text-[11px] font-bold"
+                title="Show location on map"
+              >
+                <MapPin className="w-3 h-3 text-orange-500 flex-shrink-0" />
+                <span>Map</span>
+              </button>
+            </div>
+          </div>
+
+          {b.isUnclaimed && (
+            <div className="pt-1 border-t border-slate-100/70 flex items-center justify-between">
+              <a
+                href={removalRequestMailto(b)}
+                onClick={(e) => e.stopPropagation()}
+                className="text-[10px] text-slate-500 hover:text-slate-800 hover:underline font-semibold flex items-center gap-1"
+              >
+                <Mail className="w-3 h-3" /> Request to remove this listing
+              </a>
+            </div>
+          )}
+        </div>
+      </motion.div>
+    );
+  };
+
   return (
     <div className={`${homeMode ? 'space-y-7 pt-0 pb-4 sm:pb-6' : 'space-y-8 py-6'}`}>
       {!homeMode && (
@@ -1086,6 +1257,47 @@ export default function DirectoryView({
           )}
         </div>
       </div>
+
+      {/* AI match results — front page only, shown when the Ask Celina filter is active */}
+      {homeMode && isAiFilterActive && aiMatchingIds && (
+        <section className="rounded-2xl border border-orange-200 bg-orange-50/60 p-4 shadow-sm sm:p-5" id="ai-match-results" aria-live="polite">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--cc-deep-navy)] px-3 py-1 text-[10px] font-black uppercase tracking-wider text-white">
+                <Sparkles className="h-3 w-3 text-orange-300" /> Celina AI matches
+              </span>
+              <h2 className="mt-2 font-display text-xl font-black tracking-tight text-[var(--cc-deep-navy)] sm:text-2xl">
+                Matches for &ldquo;{searchTerm.trim()}&rdquo;
+              </h2>
+              <p className="mt-1 text-xs font-semibold text-slate-600">
+                {filteredBusinesses.length === 1
+                  ? '1 business matched your question'
+                  : `${filteredBusinesses.length} businesses matched your question`}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setIsAiFilterActive(false);
+                setAiSearchInsights(null);
+                setAiMatchingIds(null);
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-black text-slate-700 transition-colors hover:border-orange-200 hover:text-orange-700 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" /> Clear results
+            </button>
+          </div>
+          {filteredBusinesses.length === 0 ? (
+            <p className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white px-4 py-6 text-center text-sm font-medium text-slate-500">
+              No matches — try a different search.
+            </p>
+          ) : (
+            <div className="mt-4 grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+              {filteredBusinesses.map((b) => renderBusinessCard(b))}
+            </div>
+          )}
+        </section>
+      )}
 
       {homeMode && (
         <section className="relative z-10 left-1/2 w-screen -translate-x-1/2 border-b border-orange-100/70 bg-[var(--cc-cream)] px-5 pb-9 pt-12 text-center sm:pb-11 sm:pt-14" aria-labelledby="home-discover-heading" id="home-discover-stripe">
@@ -1645,175 +1857,7 @@ export default function DirectoryView({
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5" id="directory-grid">
-                          {sortedRemaining.map((b) => {
-                            const isPremium = b.tier === 'premium';
-                            const isPro = b.tier === 'pro';
-                            const isBasic = b.tier === 'basic';
-                            const canShowWebsiteHours = isBasic || isPro || isPremium;
-                            const ratingSum = b.reviews.reduce((sum, r) => sum + r.rating, 0);
-                            const avgRating = b.reviews.length ? (ratingSum / b.reviews.length).toFixed(1) : null;
-                            const cardImage = primaryListingImage(b);
-
-                            return (
-                              <motion.div
-                                key={b.id}
-                                layout
-                                onClick={() => onSelectBusiness(b)}
-                                id={`business-card-${b.id}`}
-                                className={`group relative flex flex-col justify-between overflow-hidden rounded-xl bg-white border border-slate-200/90 ${isNewListing(b) ? 'ring-2 ring-orange-200' : ''} hover:border-orange-300 hover:shadow-md transition-all duration-200 cursor-pointer p-3.5 space-y-2.5`}
-                                whileHover={{ y: -2 }}
-                              >
-                                <div className="space-y-2">
-                                  <div className="flex items-center justify-between gap-1.5">
-                                    <span className="text-[9px] font-bold uppercase tracking-wider text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
-                                      {b.category}
-                                    </span>
-                                    <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                      {getNewListingBadge(b)}
-                                      {b.isUnclaimed ? (
-                                        <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded text-[9px] font-black bg-rose-900 text-white uppercase tracking-wide">
-                                          ⚠️ Unclaimed
-                                        </span>
-                                      ) : (
-                                        getTierBadge(b.tier)
-                                      )}
-                                    </div>
-                                  </div>
-
-                                  <div className="flex items-start gap-2.5">
-                                    {b.logoUrl && (
-                                      <div className="h-10 w-10 flex-shrink-0 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm">
-                                        <img loading="lazy" decoding="async"
-                                          src={b.logoUrl}
-                                          alt={`${b.name} logo`}
-                                          referrerPolicy="no-referrer"
-                                          onError={(event) => handleListingImageError(event, '/images/celina-connection-logo.png')}
-                                          className="h-full w-full object-cover"
-                                        />
-                                      </div>
-                                    )}
-                                    <div className="min-w-0">
-                                      <h4 className="font-display font-bold text-[var(--cc-deep-navy)] group-hover:text-orange-600 transition-colors text-sm leading-snug truncate">
-                                        {b.name}
-                                      </h4>
-                                      <div className="flex items-center gap-1 mt-0.5">
-                                        {avgRating ? (
-                                          <>
-                                            <div className="flex text-amber-400">
-                                              {[...Array(5)].map((_, i) => (
-                                                <Star
-                                                  key={i}
-                                                  className={`w-3 h-3 ${
-                                                    i < Math.floor(Number(avgRating))
-                                                      ? 'fill-amber-400'
-                                                      : 'text-slate-200'
-                                                  }`}
-                                                />
-                                              ))}
-                                            </div>
-                                            <span className="text-xs font-extrabold text-slate-800">{avgRating}</span>
-                                            <span className="text-[10px] text-slate-500 font-medium">({b.reviews.length} {b.reviews.length === 1 ? 'review' : 'reviews'})</span>
-                                          </>
-                                        ) : (
-                                          <span className="text-[10px] text-slate-400 font-medium flex items-center gap-1">
-                                            <Star className="w-3 h-3 text-slate-300" /> No reviews yet
-                                          </span>
-                                        )}
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  {cardImage && (
-                                    <div className="h-24 w-full overflow-hidden rounded-lg bg-slate-100 border border-slate-100">
-                                      <img loading="lazy" decoding="async"
-                                        src={cardImage}
-                                    alt={`${b.name} photo`}
-                                    referrerPolicy="no-referrer"
-                                    onError={(event) => handleListingImageError(event)}
-                                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                                      />
-                                    </div>
-                                  )}
-
-                                  <p className="text-slate-600 text-xs leading-relaxed line-clamp-2">
-                                    {b.description}
-                                  </p>
-
-                                  <div className="space-y-1 text-slate-500 text-[11px]">
-                                    {b.address && (
-                                      <div className="flex items-center gap-1.5">
-                                        <MapPin className="w-3 h-3 text-slate-400 flex-shrink-0" />
-                                        <span className="truncate">{b.address}</span>
-                                      </div>
-                                    )}
-                                    <div className="flex items-center gap-1.5">
-                                      <Phone className="w-3 h-3 text-slate-400 flex-shrink-0" />
-                                      <span>{b.phone}</span>
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="pt-2 border-t border-slate-100 flex flex-col gap-1.5 text-xs font-bold text-slate-700">
-                                  <div className="flex items-center justify-between gap-2">
-                                    {b.isUnclaimed ? (
-                                      <button
-                                        id={`claim-now-btn-${b.id}`}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setClaimTarget(b);
-                                        }}
-                                        className="px-3 py-1 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 text-[var(--cc-deep-navy)] font-black text-xs shadow-sm hover:from-amber-300 hover:to-orange-400 transition-all cursor-pointer flex items-center gap-1"
-                                      >
-                                        <Sparkles className="w-3 h-3 fill-[var(--cc-deep-navy)]" />
-                                        <span>Claim Now</span>
-                                      </button>
-                                    ) : (
-                                      <span className="text-orange-600 group-hover:underline text-[11px]">
-                                        View Profile &gt;
-                                      </span>
-                                    )}
-
-                                    <div className="flex items-center gap-2.5">
-                                      {renderLikeButton(b, true)}
-                                      <button
-                                        id={`share-listing-btn-${b.id}`}
-                                        onClick={(e) => handleShareListing(b, e)}
-                                        className="text-slate-500 hover:text-orange-600 transition-colors flex items-center gap-1 cursor-pointer text-[11px] font-bold"
-                                        title="Share this listing"
-                                      >
-                                        <Share2 className="w-3 h-3 text-orange-500 flex-shrink-0" />
-                                        <span>{copiedShareId === b.id ? 'Copied' : 'Share'}</span>
-                                      </button>
-                                      <button
-                                        id={`show-map-btn-${b.id}`}
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setSelectedMapBusiness(b);
-                                        }}
-                                        className="text-slate-500 hover:text-orange-600 transition-colors flex items-center gap-1 cursor-pointer text-[11px] font-bold"
-                                        title="Show location on map"
-                                      >
-                                        <MapPin className="w-3 h-3 text-orange-500 flex-shrink-0" />
-                                        <span>Map</span>
-                                      </button>
-                                    </div>
-                                  </div>
-
-                                  {b.isUnclaimed && (
-                                    <div className="pt-1 border-t border-slate-100/70 flex items-center justify-between">
-                                      <a
-                                        href={removalRequestMailto(b)}
-                                        onClick={(e) => e.stopPropagation()}
-                                        className="text-[10px] text-slate-500 hover:text-slate-800 hover:underline font-semibold flex items-center gap-1"
-                                      >
-                                        <Mail className="w-3 h-3" /> Request to remove this listing
-                                      </a>
-                                    </div>
-                                  )}
-                                </div>
-                              </motion.div>
-                            );
-                          })}
+                          {sortedRemaining.map((b) => renderBusinessCard(b))}
                         </div>
                       </div>
                     )}
