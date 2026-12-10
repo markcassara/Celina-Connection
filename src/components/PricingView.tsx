@@ -250,7 +250,7 @@ export default function PricingView({
       </div>
 
       {/* Pricing Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-8 items-stretch" id="pricing-tiers-grid">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-8 items-stretch max-w-6xl mx-auto" id="pricing-tiers-grid">
         {pricingCards.map((card) => {
           const isCurrentTier = currentUser.isLoggedIn && currentUser.tier === card.id;
           return (
