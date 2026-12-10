@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Tier, UserProfile } from '../types';
 import {
   ArrowRight,
@@ -9,6 +9,7 @@ import {
   Info,
   Lock,
   Mail,
+  Megaphone,
   MessageSquareText,
   Printer,
   Share2,
@@ -19,6 +20,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { motion } from 'motion/react';
+import { api } from '../lib/api';
 
 interface PricingViewProps {
   currentUser: UserProfile;
@@ -34,6 +36,24 @@ export default function PricingView({
   onOpenLogin,
 }: PricingViewProps) {
   const [billingCycle, setBillingCycle] = useState<'month' | 'year'>('year');
+
+  // Live coupon-card prices from the same source as CouponCardView
+  // (/api/coupon-card/claims). Falls back to the first-10 Standard price
+  // ($200) so the two pages never disagree.
+  const [couponClaims, setCouponClaims] = useState<{
+    prices: { standard: number; featured: number; hero: number; bundle: number };
+    priceBracket: 'first10' | 'next10';
+    paidCount: number;
+    soldOut: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    api.couponCardClaims().then(setCouponClaims).catch(() => {});
+  }, []);
+
+  const couponFromPrice = (couponClaims?.prices.standard ?? 20000) / 100;
+  const couponSlotsLeft = Math.max(0, 20 - (couponClaims?.paidCount ?? 0));
+  const couponSoldOut = !!couponClaims?.soldOut;
 
   const handleTierClick = (tier: PricingCardId) => {
     if (!currentUser.isLoggedIn) {
@@ -60,6 +80,7 @@ export default function PricingView({
         'Hours of operation',
         'Up to 5 image uploads',
         'Receive customer reviews',
+        'Pre-approved social media posts',
       ],
       notIncluded: [
         'Social media integration',
@@ -317,6 +338,86 @@ export default function PricingView({
             </motion.div>
           );
         })}
+
+        {/* Featured Add-On: Celina Coupon Card mailer */}
+        <motion.div
+          whileHover={{ y: -5 }}
+          id="pricing-card-coupon-card"
+          className="relative rounded-3xl border p-6 flex flex-col justify-between transition-all duration-300 h-full border-orange-500 bg-gradient-to-b from-orange-50 via-amber-50/70 to-white text-[var(--cc-deep-navy)] shadow-lg ring-1 ring-orange-400"
+        >
+          {/* Featured Ribbon */}
+          <span className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-orange-500 text-white shadow-sm">
+            Featured
+          </span>
+
+          {/* Card Header */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider opacity-60">
+                Featured Add-On
+              </span>
+              <Megaphone className="w-6 h-6 text-orange-500" />
+            </div>
+
+            <div className="flex items-baseline gap-1">
+              <span className="font-display text-4xl sm:text-5xl font-black tracking-tight">
+                from ${couponFromPrice}
+              </span>
+              <span className="text-xs font-medium opacity-70">/one-time</span>
+              {couponFromPrice < 250 && (
+                <span className="text-sm font-bold text-slate-400 line-through ml-1">$250</span>
+              )}
+            </div>
+
+            <p className="text-xs leading-relaxed opacity-80 min-h-[40px]">
+              Celina Coupon Card — one oversized 9×12 postcard, mailed to 5,000 Celina 75009 homes. Twenty slots, one business per category.
+            </p>
+
+            <hr className="opacity-10" />
+
+            {/* Features List */}
+            <ul className="space-y-3 pt-2 text-xs">
+              <li className="flex items-start gap-2">
+                <Check className="w-4 h-4 text-emerald-500 mt-0.5 flex-shrink-0" />
+                <span className="font-medium opacity-95">20 slots, one per category — first paid claim locks it</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Check className="w-4 h-4 text-emerald-500 mt-0.5 flex-shrink-0" />
+                <span className="font-medium opacity-95">
+                  Action-taker pricing, this week only — first 10 slots at 20% off, next 10 at 10% off.
+                  {couponClaims && ` ${couponSlotsLeft} of 20 slots left.`}
+                </span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Check className="w-4 h-4 text-emerald-500 mt-0.5 flex-shrink-0" />
+                <span className="font-medium opacity-95">Featured and Premium Hero — full-width spots at the top of the back and front of the card. One of each.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Check className="w-4 h-4 text-emerald-500 mt-0.5 flex-shrink-0" />
+                <span className="font-medium opacity-95">Full refund if the drop doesn&apos;t fill — nothing prints until paid slots cover the drop.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <Check className="w-4 h-4 text-emerald-500 mt-0.5 flex-shrink-0" />
+                <span className="font-medium opacity-95">First batch ships January 1, 2027.</span>
+              </li>
+            </ul>
+          </div>
+
+          {/* Add-On Action button */}
+          <div className="pt-8">
+            <a
+              id="btn-coupon-card"
+              href="/coupon-card"
+              className="w-full py-3 px-4 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer bg-gradient-to-r from-orange-500 to-orange-600 text-white hover:from-orange-600 hover:to-orange-700 shadow-md shadow-orange-100"
+            >
+              {couponSoldOut ? 'Join the waitlist' : 'Claim your slot'}
+              <ArrowRight className="w-4 h-4" />
+            </a>
+            <p className="text-[10px] text-center mt-2 text-slate-400">
+              Secure payment with Stripe.
+            </p>
+          </div>
+        </motion.div>
       </div>
 
       <p className="text-center text-[11px] leading-5 text-slate-400">
