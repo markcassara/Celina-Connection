@@ -903,17 +903,22 @@ export default function DirectoryView({
         <div className="pt-2 border-t border-slate-100 flex flex-col gap-1.5 text-xs font-bold text-slate-700">
           <div className="flex items-center justify-between gap-2">
             {b.isUnclaimed ? (
-              <button
-                id={`claim-now-btn-${b.id}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setClaimTarget(b);
-                }}
-                className="px-3 py-1 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 text-[var(--cc-deep-navy)] font-black text-xs shadow-sm hover:from-amber-300 hover:to-orange-400 transition-all cursor-pointer flex items-center gap-1"
-              >
-                <Sparkles className="w-3 h-3 fill-[var(--cc-deep-navy)]" />
-                <span>Claim Now</span>
-              </button>
+              <div className="flex flex-col items-start gap-1">
+                <button
+                  id={`claim-now-btn-${b.id}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setClaimTarget(b);
+                  }}
+                  className="px-3 py-1 rounded-lg bg-gradient-to-r from-amber-400 to-orange-500 text-[var(--cc-deep-navy)] font-black text-xs shadow-sm hover:from-amber-300 hover:to-orange-400 transition-all cursor-pointer flex items-center gap-1"
+                >
+                  <Sparkles className="w-3 h-3 fill-[var(--cc-deep-navy)]" />
+                  <span>Claim Now</span>
+                </button>
+                <span className="text-orange-600 group-hover:underline text-[11px]">
+                  View Profile &gt;
+                </span>
+              </div>
             ) : (
               <span className="text-orange-600 group-hover:underline text-[11px]">
                 View Profile &gt;
