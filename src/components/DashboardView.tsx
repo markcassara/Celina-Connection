@@ -3119,6 +3119,16 @@ function AdminDashboardView({
   const [searchQuery, setSearchQuery] = useState('');
   const [tierFilter, setTierFilter] = useState<'all' | 'free' | 'pending' | 'premium' | 'pro' | 'basic' | 'unclaimed'>('all');
   const [selectedBusIds, setSelectedBusIds] = useState<string[]>([]);
+  const [pendingListingDelete, setPendingListingDelete] = useState<{ ids: string[]; label: string; bulk: boolean } | null>(null);
+
+  React.useEffect(() => {
+    if (!pendingListingDelete) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setPendingListingDelete(null);
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [pendingListingDelete]);
   const [listingViewMode, setListingViewMode] = useState<'cards' | 'database'>('database');
   const [listingSortKey, setListingSortKey] = useState<AdminListingSortKey>('createdAt');
   const [listingSortDirection, setListingSortDirection] = useState<'asc' | 'desc'>('desc');
@@ -3496,11 +3506,20 @@ function AdminDashboardView({
   };
 
   const handleMassDelete = () => {
-    const count = selectedBusIds.length;
-    if (onDeleteBusiness && window.confirm(`Are you absolutely sure you want to permanently delete these ${count} selected listings? This action is irreversible.`)) {
-      onDeleteBusiness(selectedBusIds);
-      setSelectedBusIds([]);
-    }
+    if (!onDeleteBusiness || selectedBusIds.length === 0) return;
+    setPendingListingDelete({
+      ids: [...selectedBusIds],
+      label: `${selectedBusIds.length} selected listings`,
+      bulk: true,
+    });
+  };
+
+  const confirmPendingListingDelete = () => {
+    if (!pendingListingDelete || !onDeleteBusiness) return;
+    const { ids, bulk } = pendingListingDelete;
+    setPendingListingDelete(null);
+    onDeleteBusiness(bulk ? ids : ids[0]);
+    if (bulk) setSelectedBusIds([]);
   };
 
   const handleCreateSubmit = async (e: React.FormEvent) => {
@@ -3610,11 +3629,8 @@ function AdminDashboardView({
   };
 
   const handleDeleteClick = (busId: string, name: string) => {
-    if (window.confirm(`Are you absolutely sure you want to permanently delete "${name}" from Celina Connection? This action is irreversible.`)) {
-      if (onDeleteBusiness) {
-        onDeleteBusiness(busId);
-      }
-    }
+    if (!onDeleteBusiness) return;
+    setPendingListingDelete({ ids: [busId], label: name, bulk: false });
   };
 
   const loadPetitionSignatures = React.useCallback(async () => {
@@ -5706,6 +5722,50 @@ function AdminDashboardView({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {pendingListingDelete && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+          <div onClick={() => setPendingListingDelete(null)} className="fixed inset-0 bg-[rgba(15,45,77,0.62)] backdrop-blur-sm" />
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="listing-delete-title"
+            aria-describedby="listing-delete-description"
+            className="relative bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 space-y-4"
+          >
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-50 text-rose-600">
+                <Trash2 className="h-5 w-5" />
+              </span>
+              <h3 id="listing-delete-title" className="font-display text-lg font-black text-[var(--cc-deep-navy)]">
+                {pendingListingDelete.bulk ? `Delete ${pendingListingDelete.ids.length} listings?` : 'Delete listing?'}
+              </h3>
+            </div>
+            <p id="listing-delete-description" className="text-sm text-slate-600">
+              {pendingListingDelete.bulk
+                ? `Are you absolutely sure you want to permanently delete these ${pendingListingDelete.ids.length} selected listings? This action is irreversible.`
+                : `Are you absolutely sure you want to permanently delete "${pendingListingDelete.label}" from Celina Connection? This action is irreversible.`}
+            </p>
+            <div className="flex gap-2.5 justify-end pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setPendingListingDelete(null)}
+                className="px-4 py-2 border border-slate-200 text-slate-600 hover:bg-slate-50 font-bold text-xs rounded-xl cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmPendingListingDelete}
+                className="px-5 py-2 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow cursor-pointer flex items-center gap-1.5"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Delete
+              </button>
+            </div>
           </div>
         </div>
       )}
