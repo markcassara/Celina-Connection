@@ -47,7 +47,8 @@ import {
   Megaphone,
   BookOpen
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, useInView } from 'motion/react';
+import NumberFlow from '@number-flow/react';
 
 interface DirectoryViewProps {
   businesses: Business[];
@@ -62,6 +63,23 @@ interface DirectoryViewProps {
   serverAiAvailable: boolean;
   setActiveTab?: (tab: string) => void;
   homeMode?: boolean;
+}
+
+// Rolling count (NumberFlow, MIT) — starts at 0 and rolls to the real,
+// data-driven value once scrolled into view. NumberFlow itself honors
+// prefers-reduced-motion; the wrapper keeps the true value for screen readers.
+function AnimatedCount({ value, className }: { value: number; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const inView = useInView(ref, { once: true, amount: 0.5 });
+  const [display, setDisplay] = useState(0);
+  useEffect(() => {
+    if (inView) setDisplay(value);
+  }, [inView, value]);
+  return (
+    <span ref={ref} className={className} aria-label={String(value)}>
+      <NumberFlow value={display} locales="en-US" aria-hidden="true" />
+    </span>
+  );
 }
 
 const HERO_STATEMENTS = [
@@ -130,6 +148,18 @@ export default function DirectoryView({
   const inlineAiEndRef = useRef<HTMLDivElement>(null);
   const publicBusinesses = businesses.filter((business) => business.isUnclaimed || hasRequiredListingVisuals(business));
   const activeHeroStatement = HERO_STATEMENTS[heroStatementIndex];
+
+  // Shared reveal-on-scroll (Motion). Disabled entirely for reduced motion.
+  const revealProps = (delay = 0) =>
+    prefersReducedMotion
+      ? {}
+      : {
+          initial: { opacity: 0, y: 18 },
+          whileInView: { opacity: 1, y: 0 },
+          viewport: { once: true, amount: 0.25 },
+          transition: { duration: 0.55, delay, ease: 'easeOut' as const },
+        };
+  const hoverLift = prefersReducedMotion ? undefined : { y: -3 };
 
   useEffect(() => {
     if (!homeMode || prefersReducedMotion) {
@@ -792,7 +822,7 @@ export default function DirectoryView({
   };
 
   // Shared business card — used by the directory grid and the home AI matches.
-  const renderBusinessCard = (b: Business) => {
+  const renderBusinessCard = (b: Business, index = 0) => {
     const isPremium = b.tier === 'premium';
     const isPro = b.tier === 'pro';
     const isBasic = b.tier === 'basic';
@@ -805,10 +835,11 @@ export default function DirectoryView({
       <motion.div
         key={b.id}
         layout
+        {...revealProps(Math.min(index, 8) * 0.05)}
         onClick={() => onSelectBusiness(b)}
         id={`business-card-${b.id}`}
         className={`group relative flex flex-col justify-between overflow-hidden rounded-xl bg-white border border-slate-200/90 ${isNewListing(b) ? 'ring-2 ring-orange-200' : ''} hover:border-orange-300 hover:shadow-md transition-all duration-200 cursor-pointer p-3.5 space-y-2.5`}
-        whileHover={{ y: -2 }}
+        whileHover={prefersReducedMotion ? undefined : { y: -2 }}
       >
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-1.5">
@@ -1029,11 +1060,14 @@ export default function DirectoryView({
             className="pt-1 text-sm font-semibold text-slate-200"
           >
             {homeMode ? (
-              <span className="sr-only">{publicBusinesses.length} local businesses and fresh community events</span>
+              <p className="flex h-6 items-center justify-center gap-1.5 text-sm font-semibold text-slate-100">
+                <AnimatedCount value={publicBusinesses.length} className="font-display text-base font-black tabular-nums text-orange-300" />
+                <span>local businesses and fresh community events</span>
+              </p>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
                 <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/10 px-3 py-1 text-[11px] font-bold text-amber-300">
-                  <Check className="h-3.5 w-3.5 text-emerald-400" /> {publicBusinesses.length} Local Listings
+                  <Check className="h-3.5 w-3.5 text-emerald-400" /> <AnimatedCount value={publicBusinesses.length} className="tabular-nums" /> Local Listings
                 </div>
                 <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/10 px-3 py-1 text-[11px] font-bold text-slate-200">
                   <HeartHandshake className="h-3.5 w-3.5 text-emerald-500" /> Community Guide
@@ -1051,7 +1085,7 @@ export default function DirectoryView({
           >
             <div
               id="directory-inline-ai-chat"
-              className={`w-full flex flex-col overflow-hidden rounded-[1.65rem] ${isInlineAiExpanded ? 'max-h-[min(460px,70dvh)]' : ''} ${homeMode ? 'bg-slate-100/95 text-slate-900 ring-2 ring-white/80 shadow-[0_24px_70px_rgba(2,20,40,0.34)]' : 'bg-white/10 text-white ring-1 ring-white/10'} backdrop-blur-md`}
+              className={`w-full flex flex-col overflow-hidden rounded-[1.65rem] ${isInlineAiExpanded ? 'max-h-[min(460px,70dvh)]' : ''} ${homeMode ? 'cc-border-beam relative bg-slate-100/95 text-slate-900 ring-2 ring-white/80 shadow-[0_24px_70px_rgba(2,20,40,0.34)]' : 'bg-white/10 text-white ring-1 ring-white/10'} backdrop-blur-md`}
             >
               {isAiEnabled && isInlineAiExpanded && (
                 <div className={`flex min-h-0 flex-1 flex-col px-3 sm:px-5 py-3 ${homeMode ? 'bg-slate-100/95' : 'bg-[var(--cc-deep-navy)]/20'}`}>
@@ -1208,12 +1242,12 @@ export default function DirectoryView({
                   { label: 'Shopping', icon: <ShoppingBag className="h-8 w-8" />, action: () => handleHomeCategoryClick('Shopping') },
                   { label: 'Health', icon: <Stethoscope className="h-8 w-8" />, action: () => handleHomeCategoryClick('Health & Wellness') },
                   { label: 'Events', icon: <CalendarDays className="h-8 w-8" />, action: () => setActiveTab?.('events') },
-                ].map((category) => (
-                  <button key={category.label} type="button" onClick={category.action} aria-label={`Browse ${category.label}`} title={`Browse ${category.label}`} className="group inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-white/80 transition hover:text-white">
+                ].map((category, categoryIndex) => (
+                  <motion.button key={category.label} type="button" onClick={category.action} aria-label={`Browse ${category.label}`} title={`Browse ${category.label}`} initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, delay: 0.45 + categoryIndex * 0.06, ease: 'easeOut' }} whileHover={hoverLift} whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }} className="group inline-flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl text-white/80 transition hover:text-white">
                     <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-sky-300/50 bg-sky-400/10 text-sky-300 transition group-hover:-translate-y-1 group-hover:border-orange-300 group-hover:bg-orange-400/15 group-hover:text-orange-200">
                       {category.icon}
                     </span>
-                  </button>
+                  </motion.button>
                 ))}
               </nav>
             </div>
@@ -1298,7 +1332,7 @@ export default function DirectoryView({
             </p>
           ) : (
             <div className="mt-4 grid grid-cols-1 gap-3.5 md:grid-cols-2 lg:grid-cols-3">
-              {filteredBusinesses.map((b) => renderBusinessCard(b))}
+              {filteredBusinesses.map((b, i) => renderBusinessCard(b, i))}
             </div>
           )}
         </section>
@@ -1315,7 +1349,7 @@ export default function DirectoryView({
             <svg aria-hidden="true" viewBox="0 0 144 32" className="pointer-events-none absolute inset-x-0 top-0 h-8 w-full fill-[var(--cc-cream)]"><path d="M0 32 C30 32 36 0 72 0 C108 0 114 32 144 32 Z" /></svg>
             <ChevronDown className="relative h-4 w-4" aria-hidden="true" />
           </button>
-          <div className="mx-auto max-w-3xl">
+          <motion.div {...revealProps()} className="mx-auto max-w-3xl">
             <div className="relative isolate py-2">
               <span aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 flex items-center justify-center whitespace-nowrap font-display text-[clamp(2rem,6vw,4.5rem)] font-black leading-none tracking-tight text-[var(--cc-deep-navy)]/[0.045]">AROUND TOWN</span>
               <h2 id="home-discover-heading" className="font-display text-2xl font-black tracking-tight text-[var(--cc-deep-navy)] sm:text-3xl">Discover Celina</h2>
@@ -1324,7 +1358,7 @@ export default function DirectoryView({
             <p className="mx-auto mt-4 max-w-xl text-sm leading-relaxed text-slate-600 sm:text-base">
               Local businesses, community events, and places worth getting to know.
             </p>
-          </div>
+          </motion.div>
         </section>
       )}
       </div>
@@ -1475,12 +1509,15 @@ export default function DirectoryView({
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-6 gap-2.5 sm:gap-3">
-            {homeCategoryCards.map((card) => (
-              <button
+            {homeCategoryCards.map((card, cardIndex) => (
+              <motion.button
                 key={card.title}
                 type="button"
+                {...revealProps(cardIndex * 0.06)}
+                whileHover={hoverLift}
+                whileTap={prefersReducedMotion ? undefined : { scale: 0.98 }}
                 onClick={() => card.title === 'Events' ? setActiveTab?.('events') : handleHomeCategoryClick(card.category)}
-                className="group min-h-[144px] rounded-xl bg-white border border-slate-200/80 p-3.5 text-left transition-all hover:border-orange-300 hover:shadow-sm cursor-pointer flex flex-col justify-between"
+                className="group min-h-[144px] rounded-xl bg-white border border-slate-200/80 p-3.5 text-left transition-colors hover:border-orange-300 hover:shadow-sm cursor-pointer flex flex-col justify-between"
               >
                 <div className="space-y-2">
                   <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-50 text-orange-700 group-hover:bg-orange-100">
@@ -1494,10 +1531,10 @@ export default function DirectoryView({
                   </div>
                 </div>
                 <div className="mt-3 flex items-center justify-between text-[10px] font-black uppercase tracking-wide text-slate-500">
-                  <span>{card.count} {card.title === 'Events' ? (card.count === 1 ? 'event' : 'events') : (card.count === 1 ? 'listing' : 'listings')}</span>
+                  <span className="inline-flex items-baseline gap-1"><AnimatedCount value={card.count} className="tabular-nums" /> {card.title === 'Events' ? (card.count === 1 ? 'event' : 'events') : (card.count === 1 ? 'listing' : 'listings')}</span>
                   <ChevronRight className="w-3.5 h-3.5 text-orange-500 group-hover:translate-x-0.5 transition-transform" />
                 </div>
-              </button>
+              </motion.button>
             ))}
           </div>
         </div>
@@ -1506,14 +1543,14 @@ export default function DirectoryView({
       {homeMode ? (
         <div id="home-community-front-page-content" className="space-y-8">
           <section className="grid md:grid-cols-3 gap-4" id="home-community-magazine-rails">
-            {homeCommunityNotes.map((section) => (
-              <div key={section.title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            {homeCommunityNotes.map((section, sectionIndex) => (
+              <motion.div key={section.title} {...revealProps(sectionIndex * 0.08)} whileHover={hoverLift} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-orange-100 text-orange-700">
                   {section.icon}
                 </div>
                 <h3 className="font-display text-base font-black text-[var(--cc-deep-navy)]">{section.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-slate-600">{section.copy}</p>
-              </div>
+              </motion.div>
             ))}
           </section>
 
@@ -1535,18 +1572,20 @@ export default function DirectoryView({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                {homeMagazineFeatures.map(({ business, label }) => {
+                {homeMagazineFeatures.map(({ business, label }, featureIndex) => {
                   const image = primaryListingImage(business);
                   const avgRating = business.reviews.length
                     ? (business.reviews.reduce((sum, review) => sum + review.rating, 0) / business.reviews.length).toFixed(1)
                     : null;
 
                   return (
-                    <button
+                    <motion.button
                       key={business.id}
                       type="button"
+                      {...revealProps(featureIndex * 0.08)}
+                      whileHover={hoverLift}
                       onClick={() => onSelectBusiness(business)}
-                      className="group overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-sm transition-all hover:border-orange-300 hover:shadow-md"
+                      className="group overflow-hidden rounded-xl border border-slate-200 bg-white text-left shadow-sm transition-colors hover:border-orange-300 hover:shadow-md"
                     >
                       <div className="h-32 bg-slate-100">
                         {image ? (
@@ -1576,7 +1615,7 @@ export default function DirectoryView({
                           <span className="text-orange-600">View profile</span>
                         </div>
                       </div>
-                    </button>
+                    </motion.button>
                   );
                 })}
               </div>
@@ -1584,7 +1623,7 @@ export default function DirectoryView({
           )}
 
           <section className="grid gap-4 lg:grid-cols-[1fr_0.72fr]" id="home-resident-owner-paths">
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm">
+            <motion.div {...revealProps()} className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6 shadow-sm">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="space-y-2">
                   <span className="text-[10px] font-black uppercase tracking-[0.2em] text-orange-600">Neighbor notes</span>
@@ -1624,9 +1663,9 @@ export default function DirectoryView({
                   </button>
                 ))}
               </div>
-            </div>
+            </motion.div>
 
-            <div className="rounded-2xl border border-orange-200 bg-gradient-to-br from-orange-50 via-white to-emerald-50 p-5 sm:p-6 shadow-sm" id="home-owner-claim-card">
+            <motion.div {...revealProps(0.1)} className="rounded-2xl border border-orange-200 bg-gradient-to-br from-orange-50 via-white to-emerald-50 p-5 sm:p-6 shadow-sm" id="home-owner-claim-card">
               <span className="text-[10px] font-black uppercase tracking-[0.2em] text-orange-700">Be part of the local story</span>
               <h3 className="mt-2 font-display text-xl font-black tracking-tight text-[var(--cc-deep-navy)]">Claim your place in Celina Connection.</h3>
               <p className="mt-3 text-sm leading-relaxed text-slate-700">
@@ -1647,7 +1686,7 @@ export default function DirectoryView({
               >
                 Claim or add your profile <ChevronRight className="h-4 w-4" />
               </button>
-            </div>
+            </motion.div>
           </section>
 
           <section className="grid md:grid-cols-3 gap-4" id="home-info-sections">
@@ -1667,14 +1706,14 @@ export default function DirectoryView({
                 title: 'A better way to support local',
                 copy: 'Businesses can reach more neighbors through featured placement, promoted events, sponsorships, and local guides.',
               },
-            ].map((section) => (
-              <div key={section.title} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            ].map((section, sectionIndex) => (
+              <motion.div key={section.title} {...revealProps(sectionIndex * 0.08)} whileHover={hoverLift} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="mb-4 flex h-10 w-10 items-center justify-center rounded-xl bg-orange-100 text-orange-700">
                   {section.icon}
                 </div>
                 <h3 className="font-display text-base font-black text-[var(--cc-deep-navy)]">{section.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-slate-600">{section.copy}</p>
-              </div>
+              </motion.div>
             ))}
           </section>
         </div>
@@ -1862,7 +1901,7 @@ export default function DirectoryView({
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5" id="directory-grid">
-                          {sortedRemaining.map((b) => renderBusinessCard(b))}
+                          {sortedRemaining.map((b, i) => renderBusinessCard(b, i))}
                         </div>
                       </div>
                     )}
